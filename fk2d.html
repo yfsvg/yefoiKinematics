@@ -126,11 +126,6 @@
 
 
 <div class="sidebar right">
-    <div id="iconTopArea">
-        <p>Resultant Data</p>
-        <img src="assets/logo.svg" id="icon">
-    </div>
-
     <div class="uiBox">
         <h2 class="sectionTitle">End-effector Position</h2>
 
@@ -190,14 +185,32 @@
 
         </table>
 
-
     </div>
 
     <div class="uiBox" style="display: flex; gap: 8px;">
         <h2 class="sectionTitle">In-Depth Joint Analysis</h2>
 
-        <select name="" id="jointAnalysisSelect"><!--Added in shared 2d js--></select>
+        <div class="analysisSelectRow">
+            <select name="" id="jointAnalysisSelect"><!--Added in shared 2d js--></select>
+            <select id="analysisTypeSelect">
+                <option value="none">None</option> 
+                <option value="matrix">2D transformation matrix</option> 
+                <option value="perJoint">Per-joint homogeneous transform</option>
+                <option value="frames">Local coordinate frames</option>
+                <option value="equations">Written out FK equations</option>
+            </select>
+        </div>
+
+
+        <div id="jointAnalysisOutput">
+
+            <!-- Filled by updateJointAnalysis() in js -->
+        </div>
+
+
     </div>
+
+
 </div>
 
 

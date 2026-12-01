@@ -71,6 +71,47 @@ select:focus {
     border-color: rgba(120, 170, 255, 0.55);
 }
 
+/* In-depth joint analysis */
+.analysisSelectRow {
+    display: flex;
+    gap: 8px;
+}
+.analysisSelectRow select {
+    flex: 1;
+    min-width: 0;
+    padding: 6px;
+}
+
+#jointAnalysisOutput {
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+#jointAnalysisOutput:empty {
+    display: none;
+}
+
+.analysisMatrix {
+    display: inline-grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 4px 14px;
+    padding: 4px 8px;
+    font-family: "Source Code Pro", monospace;
+    text-align: right;
+    border-left: 1px solid rgba(255, 255, 255, 0.6);
+    border-right: 1px solid rgba(255, 255, 255, 0.6);
+    border-radius: 4px;
+}
+
+.analysisEquation {
+    font-family: "Source Code Pro", monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
 sub {
     font-size: 9px;
 }
@@ -146,6 +187,16 @@ sub {
     display: flex;
     flex-direction: column;
     gap: 12px;
+
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none; /* scrolls, but no visible bar */
+    overscroll-behavior: contain;
+    z-index: 1;
+}
+
+.sidebar::-webkit-scrollbar {
+    display: none;
 }
 
 .sidebar.right {
@@ -159,11 +210,11 @@ sub {
 
 .sidebar::before {
     display: block;
-    position: absolute;
-    left: -10px;
+    position: fixed; /* fixed so the gradient doesn't scroll away or get clipped by the sidebar */
+    left: 0px;
     width: 550px;
-    height: 100%;
-    top: -10px;
+    height: 100vh;
+    top: 0px;
     background: linear-gradient(to right, rgba(0, 0, 0, 1), rgba(0, 0, 0, 0));
     pointer-events: none;
     z-index: -99;
@@ -172,6 +223,8 @@ sub {
 }
 
 .sidebar.right::before {
+    left: auto;
+    right: 0px;
     background: linear-gradient(to left, rgba(0, 0, 0, 1), rgba(0, 0, 0, 0));
 }
 

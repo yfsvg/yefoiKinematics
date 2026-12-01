@@ -27,6 +27,10 @@ let transparentJointColorsInOrder = [
 
 
 
+// Should I expand this project to be a general kinematics sim?
+
+
+
 function addJointToList(jointListContainer, isGripper) {
     if (jointsNow == 0) {
         document.getElementById("emptyJointListElement").remove();
@@ -202,8 +206,12 @@ window.addEventListener("DOMContentLoaded", () => {
 
 
         document.getElementById("jointAnalysisSelect").lastElementChild?.remove();
+        draw();
     });
 
+    // Either analysis dropdown changing just redraws, draw() refreshes the analysis box too
+    ["jointAnalysisSelect", "analysisTypeSelect"].forEach(id => document.getElementById(id)?.addEventListener("change", draw));
+    
 
     // Giving UI boxes collapsability
     document.addEventListener('click', e => e.target.closest('.sectionTitle')?.parentElement.classList.toggle('collapsed'));
@@ -302,7 +310,7 @@ window.addEventListener("DOMContentLoaded", () => {
 });
 
 
-// Toggling on and off the relative and absolute, bounded/unbounded
+// Toggling on and off the relative and absolute bounded/unbounded
 function relativeToggle(t) {
     relative = t;
     if (t) {
@@ -387,7 +395,12 @@ function draw() {
 
     const allJointsData = getData();
 
-
+    // Local coordinate frames analysis draws the selected joint's frame on top of the robot
+    const showFrames = document.getElementById("analysisTypeSelect").value == "frames";
+    const analysisJoint = parseInt(document.getElementById("jointAnalysisSelect").value);
+    let analysisFrame = null;
+    
+    
     // Draw joints and rotation points
     for (let i = 0; i < jointsNow; i++) {
         const lastAngle = angle;
@@ -504,8 +517,18 @@ function draw() {
         c.fillStyle = jointColorsInOrder[i];
         c.fill();
 
+        if (i == analysisJoint) {
+            analysisFrame = { x: nextX, y: nextY, angle: angle };
+        }
+        
         progressiveX = nextX; progressiveY = nextY;
     }
+
+    if (showFrames && analysisFrame) {
+        drawFrameAxes(originX, originY, 0, "0");
+        drawFrameAxes(analysisFrame.x, analysisFrame.y, analysisFrame.angle, `${analysisJoint + 1}`);
+    }
+    updateJointAnalysis();
 
     c.beginPath();
 
@@ -618,5 +641,204 @@ function updatePJPT() {
         bodyRows[i].innerHTML =
             `<td class="tableStart">${bodyRows[i].cells[0].textContent}</td>` +
             cells.map(value => `<td>${value}</td>`).join("");
+    });
+}
+
+
+
+
+
+// In-depth joint analysis
+
+// Walks the chain once and returns every joint's frame (same math as the PJPT)
+// theta gets from this joint's own rotation, phi = total angle from the base
+function getJointFrames() {
+    const allJointsData = getData();
+    const frames = [];
+    let phi = 0, x = 0, y = 0;
+
+    
+    for (let i = 0; i < jointsNow; i++) {
+        const inputAngle = parseFloat(allJointsData[i][0]);
+        const length = parseFloat(allJointsData[i][1]);
+        const previousPhi = phi;
+        
+
+        if (!(jointTypes[i] == "prismatic")) {
+            phi = relative ? phi + inputAngle : inputAngle;
+
+        }
+        
+        const radians = phi * Math.PI / 180;
+        x += length * Math.cos(radians);
+        y += length * Math.sin(radians);
+            
+        frames.push({ prismatic, theta: phi - previousPhi, phi, length, x, y });
+    }
+    
+    return frames;
+}
+
+
+
+
+
+
+
+// 2 decimals provide as 2 decimans, even if integer (Fix)
+function formatNumber(n) {
+    return (Math.abs(n) < 0.005 ? 0 : n).toFixed(2);
+}
+
+
+// 3x3 matrix as a grid with brackets formatting process for numbers and stringsf
+function matrixHTML(rows) {
+    const cells = rows.flat().map(v => `<span>${typeof v == "number" ? formatNumber(v) : v}</span>`);
+    return `<div class="analysisMatrix">${cells.join("")}</div>`;
+
+}
+
+
+
+
+
+
+
+function updateJointAnalysis() {
+    const output = document.getElementById("jointAnalysisOutput");
+    if (!output) {
+        return;
+    }
+
+    const type = document.getElementById("analysisTypeSelect").value;
+    const frames = getJointFrames();
+    
+    const i = Math.min(parseInt(document.getElementById("jointAnalysisSelect").value), frames.length - 1);
+    
+    if (type == "none" || isNaN(i) || i < 0) {
+        output.innerHTML = "";
+        return;
+    }
+
+    const frame = frames[i];
+    const n = i + 1;
+    const cosPhi = Math.cos(frame.phi * Math.PI / 180);
+    const sinPhi = Math.sin(frame.phi * Math.PI / 180);
+    let html = "";
+    
+    
+    if (type == "matrix") {
+        html = `
+            <p class="smallLabel">T<sub>0</sub><sup>${n}</sup>: base frame → end of joint ${n}</p>
+            ${matrixHTML([[cosPhi, -sinPhi, frame.x], [sinPhi, cosPhi, frame.y], [0, 0, 1]])}
+            <p class="smallLabel">Rotation φ<sub>${n}</sub> = ${frame.phi.toFixed(1)}°, translation (${formatNumber(frame.x)}, ${formatNumber(frame.y)})</p>
+        `;
+    }
+
+
+    if (type == "perJoint") {
+        // Only this joint's step, frame n-1 into frame n
+        const cosTheta = Math.cos(frame.theta * Math.PI / 180);
+        const sinTheta = Math.sin(frame.theta * Math.PI / 180);
+            
+        const symbolic = frame.prismatic
+            ? [["1", "0", `d<sub>${n}</sub>`], ["0", "1", "0"], ["0", "0", "1"]]
+            : [["cos θ", "−sin θ", "L cos θ"], ["sin θ", "cos θ", "L sin θ"], ["0", "0", "1"]];
+
+
+        html = `
+            <p class="smallLabel">T<sub>${n - 1}</sub><sup>${n}</sup> = ${frame.prismatic ? `Trans(d<sub>${n}</sub>, 0), prismatic` : `Rot(θ<sub>${n}</sub>) · Trans(L<sub>${n}</sub>, 0)`}</p>
+            ${matrixHTML(symbolic)}
+            <p class="smallLabel">With θ<sub>${n}</sub> = ${frame.theta.toFixed(1)}°, ${frame.prismatic ? "d" : "L"}<sub>${n}</sub> = ${frame.length.toFixed(2)}</p>
+            ${matrixHTML([[cosTheta, -sinTheta, frame.length * cosTheta], [sinTheta, cosTheta, frame.length * sinTheta], [0, 0, 1]])}
+        `;
+    }
+
+
+
+
+
+
+    if (type == "frames") {
+        // The axes of frame n written in base coordinates, also drawn on the canvas
+        html = `
+            <p class="smallLabel">Frame ${n} sits at the end of joint ${n} (drawn on the canvas)</p>
+            <div class="analysisEquation">
+
+                origin = (${formatNumber(frame.x)}, ${formatNumber(frame.y)})<br>
+                x̂<sub>${n}</sub> = (cos φ, sin φ) = (${formatNumber(cosPhi)}, ${formatNumber(sinPhi)})<br>
+                ŷ<sub>${n}</sub> = (−sin φ, cos φ) = (${formatNumber(-sinPhi)}, ${formatNumber(cosPhi)})<br>
+                φ<sub>${n}</sub> = ${frame.phi.toFixed(1)}°
+            </div>
+        `;
+    }
+
+
+    if (type == "equations") {
+        // Angle of every link up to n, then x and y as sums of the link vectors
+        const used = frames.slice(0, n);
+
+        const angleLines = used.map((f, k) => {
+            let rule;
+            if (f.prismatic) {
+                rule = k == 0 ? "0" : `φ<sub>${k}</sub>`;
+
+                
+            } else if (relative) {
+                rule = k == 0 ? `θ<sub>1</sub>` : `φ<sub>${k}</sub> + θ<sub>${k + 1}</sub>`;
+            } else {
+                rule = `θ<sub>${k + 1}</sub>`;
+            }
+            return `φ<sub>${k + 1}</sub> = ${rule} = ${f.phi.toFixed(1)}°`;
+        });
+
+        const symbolicSum = trig => used.map((f, k) => `L<sub>${k + 1}</sub> ${trig} φ<sub>${k + 1}</sub>`).join(" + ");
+        const numericSum = trig => used.map(f => `${f.length.toFixed(2)}·${trig}(${f.phi.toFixed(1)}°)`).join(" + ");
+
+        html = `
+            <div class="analysisEquation">${angleLines.join("<br>")}</div>
+            <div class="analysisEquation">
+                x<sub>${n}</sub> = ${symbolicSum("cos")}<br>
+                &nbsp;&nbsp;&nbsp;= ${numericSum("cos")}<br>
+                &nbsp;&nbsp;&nbsp;= ${formatNumber(frame.x)}
+            </div>
+            <div class="analysisEquation">
+                y<sub>${n}</sub> = ${symbolicSum("sin")}<br>
+                &nbsp;&nbsp;&nbsp;= ${numericSum("sin")}<br>
+                &nbsp;&nbsp;&nbsp;= ${formatNumber(frame.y)}
+            </div>
+
+
+        `;
+    }
+
+    output.innerHTML = html;
+}
+
+
+
+
+// Draws a small x (red) / y (green) axis pair, canvas y points down so sin gets flipped
+function drawFrameAxes(x, y, angle, label) {
+    const size = 60 * zoom;
+    const axes = [
+        [angle, "rgba(255, 95, 95, 1)", "x"],
+        [angle + Math.PI / 2, "rgba(95, 255, 125, 1)", "y"]
+    ];
+
+    axes.forEach(([axisAngle, color, name]) => {
+        const endX = x + Math.cos(axisAngle) * size;
+        const endY = y - Math.sin(axisAngle) * size;
+
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(endX, endY);
+        c.strokeStyle = color;
+        c.lineWidth = 2;
+        c.stroke();
+
+        c.fillStyle = color;
+        c.font = "12px 'Source Code Pro'";
+        c.fillText(name + label, endX + 4, endY - 4);
     });
 }
