@@ -11,19 +11,21 @@ let jointColorsInOrder = [
     "rgba(248, 47, 47, 1)",
     "rgba(47, 154, 248, 1)",
     "rgba(47, 248, 64, 1)",
-    "rgba(248, 218, 47, 1)",
+    "rgb(255, 230, 0)",
     "rgba(213, 61, 243, 1)",
-    "rgba(255, 255, 255, 1)"
+    "rgba(255, 130, 30, 1)"
 ];
 
 let transparentJointColorsInOrder = [
     "rgba(248, 47, 47, 0.4)",
     "rgba(47, 154, 248, 0.4)",
     "rgba(47, 248, 64, 0.4)",
-    "rgba(248, 218, 47, 0.4)",
+    "rgba(255, 230, 0, 0.4)",
     "rgba(213, 61, 243, 0.4)",
-    "rgba(255, 255, 255, 0.4)"
+    "rgba(255, 130, 30, 0.4)"
 ];
+
+const lineColor = "black"; // outlines of the robot on the canvas
 
 
 
@@ -41,13 +43,13 @@ function addJointToList(jointListContainer, isGripper) {
         <div class="joint">
             <p class="jointName"><span class="dot" style="background-color: ${jointColorsInOrder[jointIndex]};"></span>Joint ${jointIndex + 1}</p>
             <label class="jointParameter">
-                <span class="jointParameterLabels">θ</span>
+                <span class="jointParameterLabels">θ<sub>${jointIndex + 1}</sub></span>
                 <input type="range" min="-180" max="180" step="1" value="30" id="sliderInputJointTheta${jointIndex}">
                 <span class="numberInput thetaInput"><input type="number" class="num" value="30" step="1" id="numberInputJointTheta${jointIndex}"><span class="unit" aria-hidden="true">°</span></span>
             </label>
 
             <label class="jointParameter">
-                <span class="jointParameterLabels">L</span>
+                <span class="jointParameterLabels">L<sub>${jointIndex + 1}</sub></span>
                 <input type="range" min="0.2" max="5" step="0.1" value="2" id="sliderInputJointLength${jointIndex}">
                 <span class="numberInput"><input type="number" class="num" value="2.0" step="0.1" id="numberInputJointLength${jointIndex}"></span>
             </label>
@@ -55,7 +57,7 @@ function addJointToList(jointListContainer, isGripper) {
             <label class="jointParameter">
                 <span class="jointPrismaticOrRotational">
                     <button id="selectRotationalJointForJoint${jointIndex}">Rotational</button>
-                    <button id="selectPrismaticJointForJoint${jointIndex}">Primatic</button>
+                    <button id="selectPrismaticJointForJoint${jointIndex}">Prismatic</button>
                 </span>
             </label>
         </div>
@@ -139,22 +141,25 @@ window.addEventListener("DOMContentLoaded", () => {
         const box = event.target.closest(".jointParameter").querySelector("input[type=number]");
         box.value = event.target.value;
         draw();
-        updatePJPT();
     });
     jointList.addEventListener("change", (event) => {
         const box = event.target;
         if (box.type !== "number") return;
 
 
+        if (box.id.startsWith("numberInputJointTheta")) {
+            box.value = Math.min(180, Math.max(-180, box.value)); // an emptied box becomes 0
+        }
+
         if (box.id.startsWith("numberInputJointLength")) {
             box.value = Math.min(5, Math.max(0, box.value));
         }
+
         if (box.id.startsWith("numberInputJointLimit")) {
             box.value = Math.min(5, Math.max(0.2, box.value));
         }
         box.closest(".jointParameter").querySelector("input[type=range]").value = box.value;
         draw();
-        updatePJPT();
     });
 
     // Buttons don't fire change events so the joint type buttons get their own click listener
@@ -181,7 +186,6 @@ window.addEventListener("DOMContentLoaded", () => {
         addJointToList(jointList);
         jointsNow++;
         draw();
-        updatePJPT();
     });
 
     removeJointButton.addEventListener("click", () => {
@@ -196,10 +200,6 @@ window.addEventListener("DOMContentLoaded", () => {
                 <p style="font-size: 12px; opacity: 0.5;">No joints here yet. Press "Add joint" to start the magic.</p>
             </div>
         `
-        draw();
-        updatePJPT();
-
-
         if (jointsNow == 0) {
             jointList.insertAdjacentHTML("beforeend", emptyJointListElementHTML)
         }
@@ -242,6 +242,9 @@ window.addEventListener("DOMContentLoaded", () => {
 
 
     groundLine.style.bottom = "auto"
+
+    // The left bar is solid, so start with the robot centered in the space next to it
+    panX = document.querySelector(".sidebar").offsetWidth / 2;
 
 
     function updateViewArea() {
@@ -322,6 +325,7 @@ function relativeToggle(t) {
     }
 
     draw();
+    
 }
 
 function boundedToggle(t) {
@@ -399,6 +403,7 @@ function draw() {
     const showFrames = document.getElementById("analysisTypeSelect").value == "frames";
     const analysisJoint = parseInt(document.getElementById("jointAnalysisSelect").value);
     let analysisFrame = null;
+    const labelPoints = []; // screen position of every joint's pivot, for the floating labels
     
     
     // Draw joints and rotation points
@@ -455,8 +460,8 @@ function draw() {
         c.beginPath();
         c.moveTo(progressiveX, progressiveY);
         c.lineTo(nextX, nextY);
-        c.lineWidth = 8 * zoom;
-        c.strokeStyle = transparentJointColorsInOrder[i];
+        c.lineWidth = 3;
+        c.strokeStyle = lineColor;
         c.stroke();
 
         // darw prsimatic sleeve (behind)
@@ -477,73 +482,98 @@ function draw() {
             c.restore();
         }
 
-        if (i == jointsNow - 1) {
-            // If this is the last joint, then we draw a gripper instead
-            // Gripper shape is just a circle with a square cut out inside of it that goes to the diameter with a set width
-            // Maybe consider not using the grip mechanism for this project, will be hard to implement in 3D + not super necessary. Cosnider later?
-
-            const gripperRadius = 50 * zoom;
-            const gripWidth = 30 * zoom
-
-            c.save();
-            c.translate(nextX, nextY);
-            c.rotate(-angle);
-
-            c.beginPath();
-            c.arc(0, 0, gripperRadius, 0, 2 * Math.PI);
-            c.clip(); // keeps the cutout's corners from poking outside the circle
-
-            c.beginPath();
-            c.arc(0, 0, gripperRadius, 0, 2 * Math.PI);
-            c.rect(0, -gripWidth / 2, gripperRadius, gripWidth);
-            c.fillStyle = jointColorsInOrder[i];
-            c.fill("evenodd"); // the rectangle gets subtracted from the circle
-
-            c.restore();
-
-        } else {
-            // Regular joint instead
-            c.beginPath();
-            c.arc(nextX, nextY, 50 * zoom, 0, 2 * Math.PI);
-            c.strokeStyle = "white"
-            c.lineWidth = 2;
-            c.stroke();
-        }
-
-
-
-        c.beginPath();
-        c.arc(progressiveX, progressiveY, 20 * zoom, 0, 2 * Math.PI);
-        c.fillStyle = jointColorsInOrder[i];
-        c.fill();
-
         if (i == analysisJoint) {
             analysisFrame = { x: nextX, y: nextY, angle: angle };
         }
         
+        labelPoints.push({ x: progressiveX, y: progressiveY });
         progressiveX = nextX; progressiveY = nextY;
     }
+
+    //
+    c.lineWidth = 3;
+    c.strokeStyle = lineColor;
+    c.fillStyle = "rgba(255, 255, 255, 0.75)";
+
+    // Base
+    c.beginPath();
+    c.arc(originX, originY, 100 * zoom, 0, Math.PI, true);
+    c.closePath();
+    c.fill();
+    c.stroke();
+
+    // Joint circles (joint 1 sits in the base so it doesn't need one)
+    labelPoints.slice(1).forEach(point => {
+        c.beginPath();
+        c.arc(point.x, point.y, 50 * zoom, 0, 2 * Math.PI);
+        c.fill();
+        c.stroke();
+    });
+
+    // Gripper at the end of the last joint: a circle with a slot cut out of the front, drawn as one outline
+    // Maybe consider not using the grip mechanism for this project, will be hard to implement in 3D + not super necessary. Cosnider later?
+
+    if (jointsNow > 0) {
+        const gripperRadius = 50 * zoom;
+        const gripWidth = 30 * zoom;
+        const slotAngle = Math.asin(gripWidth / 2 / gripperRadius); // where the slot meets the circle
+
+        c.save();
+        c.translate(progressiveX, progressiveY);
+        c.rotate(-angle);
+
+        c.beginPath();
+        c.arc(0, 0, gripperRadius, slotAngle, 2 * Math.PI - slotAngle);
+        c.lineTo(0, -gripWidth / 2);
+        c.lineTo(0, gripWidth / 2);
+        c.closePath();
+        c.fillStyle = jointColorsInOrder[jointsNow - 1];
+        c.fill();
+        c.stroke();
+
+
+        c.restore();
+    }
+
+
+
+
+    // Colored dot + ring on every joint's pivot
+    labelPoints.forEach((point, i) => {
+        c.beginPath();
+        c.arc(point.x, point.y, 20 * zoom, 0, 2 * Math.PI);
+        c.fillStyle = jointColorsInOrder[i];
+        c.fill();
+
+        c.beginPath();
+        c.arc(point.x, point.y, 27 * zoom, 0, 2 * Math.PI);
+        c.lineWidth = 2;
+        c.strokeStyle = transparentJointColorsInOrder[i];
+        c.stroke();
+    });
 
     if (showFrames && analysisFrame) {
         drawFrameAxes(originX, originY, 0, "0");
         drawFrameAxes(analysisFrame.x, analysisFrame.y, analysisFrame.angle, `${analysisJoint + 1}`);
     }
+
+    // Every readout refreshes here, so sliders, toggles and joint types all keep them up to date
+    updateEndEffectorReadout();
+    updatePJPT();
     updateJointAnalysis();
-
-    c.beginPath();
-
-
-
-    c.arc(originX, originY, 100 * zoom, 0, Math.PI, true);
-    c.closePath();
-    c.lineWidth = 2;
-    c.strokeStyle = 'white';
-    c.stroke();
+    updateCanvasLabels(labelPoints, { x: progressiveX, y: progressiveY });
+}
 
 
 
+// theta is the last joint's own angle, phi is the total angle the end affector points at
+function updateEndEffectorReadout() {
+    const last = getJointFrames().at(-1) ?? { x: 0, y: 0, theta: 0, phi: 0 };
 
-    
+    document.getElementById("endEffectorX").textContent = formatNumber(last.x);
+    document.getElementById("endEffectorY").textContent = formatNumber(last.y);
+    document.getElementById("endEffectorTheta").textContent = last.theta.toFixed(1) + "°";
+    document.getElementById("endEffectorPhi").textContent = last.phi.toFixed(1) + "°";
 }
 
 
@@ -633,9 +663,11 @@ function updatePJPT() {
         }
     }
 
+    
     // Write headers and body rows
     table.tHead.rows[0].innerHTML = headerCells;
     const bodyRows = table.tBodies[0].rows;
+
 
     Object.values(rowCells).forEach((cells, i) => {
         bodyRows[i].innerHTML =
@@ -649,9 +681,6 @@ function updatePJPT() {
 
 
 // In-depth joint analysis
-
-// Walks the chain once and returns every joint's frame (same math as the PJPT)
-// theta gets from this joint's own rotation, phi = total angle from the base
 function getJointFrames() {
     const allJointsData = getData();
     const frames = [];
@@ -659,12 +688,13 @@ function getJointFrames() {
 
     
     for (let i = 0; i < jointsNow; i++) {
+        const prismatic = jointTypes[i] == "prismatic";
         const inputAngle = parseFloat(allJointsData[i][0]);
         const length = parseFloat(allJointsData[i][1]);
         const previousPhi = phi;
-        
 
-        if (!(jointTypes[i] == "prismatic")) {
+
+        if (!prismatic) {
             phi = relative ? phi + inputAngle : inputAngle;
 
         }
@@ -674,6 +704,7 @@ function getJointFrames() {
         y += length * Math.sin(radians);
             
         frames.push({ prismatic, theta: phi - previousPhi, phi, length, x, y });
+        
     }
     
     return frames;
@@ -822,8 +853,8 @@ function updateJointAnalysis() {
 function drawFrameAxes(x, y, angle, label) {
     const size = 60 * zoom;
     const axes = [
-        [angle, "rgba(255, 95, 95, 1)", "x"],
-        [angle + Math.PI / 2, "rgba(95, 255, 125, 1)", "y"]
+        [angle, "rgba(200, 20, 20, 1)", "x"],
+        [angle + Math.PI / 2, "rgba(0, 130, 40, 1)", "y"]
     ];
 
     axes.forEach(([axisAngle, color, name]) => {
@@ -841,4 +872,134 @@ function drawFrameAxes(x, y, angle, label) {
         c.font = "12px 'Source Code Pro'";
         c.fillText(name + label, endX + 4, endY - 4);
     });
+}
+
+
+
+
+
+
+
+
+
+
+
+
+// Floating labels on the canvas as pjpt replacements largely
+// Basic joint data is always visible, hovering shows that joint's PJPT column + the analysis button
+
+
+// label over links, position to side
+function labelPosition(path, i) {
+    const point = path[i];
+    let awayX = 0, awayY = 1; // joint 1 goes straight down, under the base
+
+
+    if (i > 0) {
+        const before = Math.atan2(point.y - path[i - 1].y, point.x - path[i - 1].x);
+        awayX = Math.cos(before);
+        awayY = Math.sin(before);
+
+        if (i < path.length - 1) {
+            //middle joints have two links, so point away from both of them
+            const after = Math.atan2(path[i + 1].y - point.y, path[i + 1].x - point.x);
+            const sumX = awayX - Math.cos(after);
+            const sumY = awayY - Math.sin(after);
+            const size = Math.hypot(sumX, sumY);
+
+
+            if (size > 0.01) {
+                [awayX, awayY] =  [sumX / size, sumY / size]
+            } else {
+                [awayY, awayX] = [awayY, -awayX];
+            }
+        }
+
+
+    }
+
+
+
+    const circRadius = (i == 0 ? 27 : 50) * zoom + Math.abs(awayX) * 55 + Math.abs(awayY) * 30 + 8;
+    
+    return `transform: translate(${point.x + awayX * circRadius}px, ${point.y + awayY * circRadius}px) translate(-50%, -50%);`;
+}
+
+
+
+
+
+function updateCanvasLabels(points, end) {
+    const container = document.getElementById("canvasLabels");
+    if (!container) return;
+
+    const frames = getJointFrames();
+    if (frames.length == 0) {
+        container.innerHTML = "";
+        return;
+    }
+
+    const path = [...points, end];
+
+    const labels = frames.map((frame, i) => `
+        <div class="canvasLabel" style="${labelPosition(path, i)}">
+            <div class="canvasLabelTitle"><span class="dot" style="background-color: ${jointColorsInOrder[i]};"></span>Joint ${i + 1}</div>
+            θ ${frame.theta.toFixed(0)}° · L ${frame.length.toFixed(1)}
+
+            <div class="canvasLabelDetails">
+                Type: ${frame.prismatic ? "Prismatic" : "Rotational"}<br>
+                θ<sub>${i + 1}</sub> (rel): ${frame.theta.toFixed(0)}°<br>
+                θ<sub>${i + 1}</sub> (abs): ${frame.phi.toFixed(0)}°<br>
+                L<sub>${i + 1}</sub>: ${frame.length.toFixed(2)}<br>
+                End: (${formatNumber(frame.x)}, ${formatNumber(frame.y)})
+                <button onclick="openJointAnalysis(${i})">In-depth analysis</button>
+            </div>
+        </div>
+    `);
+
+
+    const last = frames[frames.length - 1];
+    labels.push(`
+        <div class="canvasLabel" style="${labelPosition(path, path.length - 1)}">
+            <div class="canvasLabelTitle">End effector</div>
+            x ${formatNumber(last.x)} · y ${formatNumber(last.y)}<br>
+            φ ${last.phi.toFixed(1)}°
+        </div>
+    `);
+
+    container.innerHTML = labels.join("");
+}
+
+
+
+
+// Analysis button on a label: pick that joint, default to the matrix view, pull up the right sidebar
+function openJointAnalysis(jointIndex) {
+    document.getElementById("jointAnalysisSelect").value = jointIndex;
+
+    const typeSelect = document.getElementById("analysisTypeSelect");
+    if (typeSelect.value == "none") {
+        typeSelect.value = "matrix";
+    }
+
+    setRightSidebarOpen(true);
+    draw();
+    
+}
+
+
+
+function setRightSidebarOpen(open) {
+    document.getElementById("rightSidebar").classList.toggle("closed", !open);
+
+    const toggle = document.getElementById("rightSidebarToggle");
+    toggle.setAttribute("aria-expanded", open);
+    toggle.title = open ? "Collapse resultant data" : "Show resultant data";
+}
+
+
+
+// The tab on the edge of the right sidebar
+function toggleRightSidebar() {
+    setRightSidebarOpen(document.getElementById("rightSidebar").classList.contains("closed"));
 }

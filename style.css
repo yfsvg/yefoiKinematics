@@ -1,3 +1,17 @@
+/* Every color of the theme lives here */
+:root {
+    --text: rgb(17, 17, 17);
+    --mutedText: rgb(105, 105, 110);
+    --fadedText: rgb(160, 160, 165);
+
+    --panel: rgb(243, 243, 243);
+    --surface: rgb(250, 250, 250); /* number boxes, buttons, chosen options */
+    --hover: rgb(232, 232, 232);
+    --border: rgb(218, 218, 218);
+    --panelEdge: rgba(0, 0, 0, 0.6);
+    --focus: rgb(50, 120, 230);
+}
+
 * {
     font-family: "Inter", sans-serif;
     margin: 0px;
@@ -6,7 +20,7 @@
 }
 
 html {
-    background-color: rgb(8, 9, 11);
+    background-color: white;
 }
 
 html::-webkit-scrollbar {
@@ -20,7 +34,7 @@ body::-webkit-scrollbar {
 body {
     height: 100vh;
     overflow: hidden;
-    color: rgb(236, 238, 242);
+    color: var(--text);
     font-size: 14px;
 }
 
@@ -30,7 +44,6 @@ input {
 }
 
 button {
-    font-size: inherit;
     color: inherit;
 
     display: flex;
@@ -39,36 +52,36 @@ button {
     gap: 8px;
     height: 32px;
     padding: 0px 14px;
-    border-style: solid;
-    border-color: rgba(255, 255, 255, 0.1);
-    border-width: 1px;
-    border-radius: 4px;
-    background-color: rgb(18, 19, 22);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background-color: var(--surface);
     font-size: 13px;
     cursor: pointer;
-
-    
 }
 
 button:hover {
-    background-color: rgb(27, 29, 33);
+    background-color: var(--hover);
+}
+
+button:focus-visible,
+a:focus-visible,
+input[type="range"]:focus-visible {
+    outline: 2px solid var(--focus);
 }
 
 select {
     font-size: inherit;
     color: inherit;
     padding: 3px;
-    box-sizing: border-box;
 
-    background-color: rgba(4, 7, 11, 0.25);
-    border-style: solid;
-    border-color: rgba(255, 255, 255, 0.2);
-    border-radius: 4px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 2px;
 }
 
 select:focus {
     outline: none;
-    border-color: rgba(120, 170, 255, 0.55);
+    border-color: var(--focus);
 }
 
 /* In-depth joint analysis */
@@ -82,26 +95,28 @@ select:focus {
     padding: 6px;
 }
 
+
 #jointAnalysisOutput {
     font-size: 13px;
     display: flex;
     flex-direction: column;
     gap: 10px;
-}
-#jointAnalysisOutput:empty {
-    display: none;
+    margin-top: 6px;
 }
 
 .analysisMatrix {
-    display: inline-grid;
+    display: grid;
+    align-self: flex-start;
     grid-template-columns: repeat(3, auto);
     gap: 4px 14px;
     padding: 4px 8px;
-    font-family: "Source Code Pro", monospace;
     text-align: right;
-    border-left: 1px solid rgba(255, 255, 255, 0.6);
-    border-right: 1px solid rgba(255, 255, 255, 0.6);
+    border-left: 1px solid var(--text);
+    border-right: 1px solid var(--text);
     border-radius: 4px;
+}
+.analysisMatrix span {
+    font-family: "Source Code Pro", monospace;
 }
 
 .analysisEquation {
@@ -133,17 +148,12 @@ sub {
     cursor: grab;
     touch-action: none;
 
+    /* size and position get set by updateViewArea() in shared2d.js */
     background-image:
-        linear-gradient(90deg, rgba(255, 255, 255, 0.11) 1px, transparent 1px),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.11) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255, 255, 255, 0.07) 0.5px, transparent 1px),
-        linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0.5px, transparent 1px);
-    background-size: 200px 200px, 200px 200px, 40px 40px, 40px 40px;
-    background-position:
-        calc(50% + 100px) calc(100% - 28vh),
-        calc(50% + 100px) calc(100% - 28vh),
-        calc(50% + 20px) calc(100% - 28vh),
-        calc(50% + 20px) calc(100% - 28vh);
+        linear-gradient(90deg, rgba(0, 0, 0, 0.16) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.16) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 0, 0, 0.08) 1px, transparent 1px),
+        linear-gradient(180deg, rgba(0, 0, 0, 0.08) 1px, transparent 1px);
 }
 
 .viewport.dragging {
@@ -155,10 +165,8 @@ sub {
     left: 0px;
     right: 0px;
     bottom: auto;
-    height: 1px;
-    background-color: rgba(255, 255, 255, 0.7);
-
-
+    height: 2px;
+    background-color: rgb(110, 110, 110);
 }
 
 #scene {
@@ -180,13 +188,16 @@ sub {
 .sidebar {
     position: fixed;
     top: 0px;
+    left: 0px;
     width: 400px;
     height: 100%;
-    padding: 16px;
 
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 22px;
+
+    background-color: var(--panel);
+    border-right: 1px solid var(--panelEdge);
 
     overflow-y: auto;
     overflow-x: hidden;
@@ -199,80 +210,169 @@ sub {
     display: none;
 }
 
+
+/* Right sidebar slides off screen when collapsed, its tab stays visible */
 .sidebar.right {
-    right:0px !important;
-    padding: 16px;
-}
-
-.sidebar.right #iconTopArea {
-    justify-content: flex-end;
-}
-
-.sidebar::before {
-    display: block;
-    position: fixed; /* fixed so the gradient doesn't scroll away or get clipped by the sidebar */
-    left: 0px;
-    width: 550px;
-    height: 100vh;
-    top: 0px;
-    background: linear-gradient(to right, rgba(0, 0, 0, 1), rgba(0, 0, 0, 0));
-    pointer-events: none;
-    z-index: -99;
-
-    content: "";
-}
-
-.sidebar.right::before {
     left: auto;
     right: 0px;
-    background: linear-gradient(to left, rgba(0, 0, 0, 1), rgba(0, 0, 0, 0));
+    width: 400px;
+    border-right: none;
+    border-left: 1px solid var(--panelEdge);
+
+    transition: transform 0.25s ease, visibility 0.25s;
+}
+.sidebar.right.closed {
+    transform: translateX(100%);
+    visibility: hidden; /* so tab can't reach the inputs inside while it's collapsed */
+}
+
+#rightSidebarToggle {
+    position: fixed;
+    top: 16px;
+    right: 399px; /* sidebar width - 1 so it covers the edge line */
+    width: 28px;
+    height: 44px;
+    padding: 0px;
+    border-color: var(--panelEdge);
+    border-right: none;
+    border-radius: 4px 0px 0px 4px;
+    background-color: var(--panel);
+    z-index: 2;
+
+    transition: right 0.25s ease;
+}
+#rightSidebarToggle:hover {
+    background-color: var(--hover);
+}
+#rightSidebarToggle::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    background: url(assets/downIcon.svg) center / contain no-repeat;
+    filter: invert(1);
+    transform: rotate(-90deg);
+}
+
+.sidebar.right.closed + #rightSidebarToggle {
+    right: 0px;
+}
+.sidebar.right.closed + #rightSidebarToggle::before {
+    transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .sidebar.right,
+    #rightSidebarToggle {
+        transition: none;
+    }
+}
+
+
+
+/* Floating labels on the canvas */
+#canvasLabels {
+    position: fixed;
+    inset: 0px;
+    overflow: hidden;
+    pointer-events: none; /* clicks fall through to the canvas, labels turn them back on */
+    z-index: 0; /* keeps hovered labels under the sidebars */
+}
+
+.canvasLabel {
+    position: absolute;
+    left: 0px;
+    top: 0px;
+    padding: 8px 11px;
+    background-color: rgb(236, 236, 236);
+    border-color: var(--panelEdge);
+    border-style: solid;
+    border-width: 0.5px;
+    font-size: 12px;
+    line-height: 1.4;
+    border-radius: 2px;
+
+    white-space: nowrap;
+    pointer-events: auto;
+}
+
+.canvasLabelTitle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 3px;
+    font-weight: 500;
+}
+.canvasLabelTitle .dot {
+    margin-top: 0px;
+}
+
+.canvasLabelDetails {
+    display: none;
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgb(180, 180, 180);
+    color: rgb(60, 60, 64);
+}
+
+.canvasLabel:hover .canvasLabelDetails,
+.canvasLabel:focus-within .canvasLabelDetails {
+    display: block;
+}
+.canvasLabel:hover {
+    z-index: 2; /* hovered label sits over its neighbours */
+}
+
+.canvasLabel button {
+    height: 24px;
+    margin-top: 6px;
+    width: 100%;
+    font-size: 11px;
 }
 
 #iconTopArea {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 2px;
-    color: rgb(139, 143, 152);
+    padding: 16px;
+    color: var(--mutedText);
     font-weight: 500;
 }
 
 #icon {
     width: 30px;
     height: 30px;
-    opacity: 0.5;
+    opacity: 0.6;
+    filter: invert(1); /* the svg is white */
+}
+
+.sidebarHeading {
+    color: var(--mutedText);
+    font-weight: 500;
 }
 
 
 .uiBox {
+    position: relative;
     flex-shrink: 0;
-    padding: 12px;
-
-    border-style: solid;
-    border-color: rgba(255, 255, 255, 0.1);
-    border-width: 1px;
-    border-radius: 4px;
-    background-color: rgba(38, 40, 46, 0.2);
-    backdrop-filter: blur(3px);
-
     flex-direction: column;
+    padding: 0px 16px;
+    box-sizing: border-box;
 }
 
 .uiBox::after {
     content: "";
-    background-image: url(/assets/downIcon.svg);
-    background-position: center;
-    background-repeat: no-repeat;
-    background-size: contain;
+    background: url(assets/downIcon.svg) center / contain no-repeat;
     position: absolute;
-    right: 15px;
-    top: 15px;
-    width: 20px;
-    height: 20px;
-    opacity: 0.5;
-
-    cursor: pointer;
-
+    right: 20px;
+    top: 4px;
+    width: 14px;
+    height: 14px;
+    opacity: 1;
+    filter: invert(1);
+    transform: rotate(180deg);
+}
+.uiBox.collapsed::after {
+    transform: none;
 }
 
 .sectionTitle {
@@ -280,13 +380,14 @@ sub {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin-bottom: 14px;
+    margin-bottom: 10px;
     padding-bottom: 6px;
-    font-size: 17px;
-    font-weight: 500;
+    font-size: 18px;
+    font-weight: 400;
 
     width: 100%;
     z-index: 3;
+    cursor: pointer;
 }
 .sectionTitle::after {
     content: "";
@@ -295,17 +396,17 @@ sub {
     bottom: 0px;
     width: 28px;
     height: 1px;
-    background-color: rgba(255, 255, 255, 0.35);
+    background-color: var(--fadedText);
 }
 
 .uiBox.collapsed {
-    height: 50px;
+    height: 28px;
     overflow: hidden;
 }
 
 .smallLabel {
     font-size: 13px;
-    color: rgb(139, 143, 152);
+    color: var(--mutedText);
 }
 .splitOptionsElement {
     flex: 1;
@@ -313,35 +414,40 @@ sub {
     gap: 3px;
     padding: 3px;
     align-items: center;
-    height: 50px;
+    height: 40px;
 
-    border-style: solid;
-    border-color: rgba(255, 255, 255, 0.1);
-    border-width: 1px;
-    border-radius: 4px;
-    background-color: rgba(16, 17, 20, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 2px;
 
     /* check this one out */
     a, button {
         flex: 1;
-        padding: 6px 10px;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0px 10px;
         border: none;
-        border-radius: 4px;
+        border-radius: 2px;
         background-color: transparent;
-        color: rgb(90, 94, 102);
-        font-weight: 600;
-        text-align: center;
+        color: var(--fadedText);
+        font-weight: 400;
         text-decoration: none;
         cursor: pointer;
-        font-size: 16px;
+        font-size: 15px;
 
-        transition: all 0.3s ease;
+        transition: color 0.2s ease, background-color 0.2s ease;
+    }
+
+    a:hover, button:hover {
+        color: var(--mutedText);
     }
 }
 
 .chosen {
-    font-size: 18px !important;
-    color: white !important;
+    font-weight: 700 !important;
+    color: var(--text) !important;
+    background-color: white !important;
 }
 
 
@@ -349,23 +455,19 @@ sub {
 /* joints*/
 
 #jointList {
-    border-style: solid;
-    border-color: rgba(255, 255, 255, 0.1);
-    border-width: 1px;
-    border-radius: 4px;
-    background-color: rgba(16, 17, 20, 0.55);
+    border: 1px solid var(--border);
 }
 
 .joint {
     display: grid;
-    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-columns: 70px minmax(0, 1fr);
     column-gap: 6px;
     row-gap: 4px;
-    padding: 10px;
+    padding: 8px;
 }
 
 .joint + .joint {
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-top: 1px solid var(--border);
 }
 
 .jointName {
@@ -374,6 +476,7 @@ sub {
     gap: 8px;
     padding-top: 4px;
     font-size: 13px;
+    white-space: nowrap;
 }
 
 .dot {
@@ -386,7 +489,7 @@ sub {
 
 .jointParameter {
     display: grid;
-    grid-template-columns: 30px minmax(0, 1fr) 80px;
+    grid-template-columns: 24px minmax(0, 1fr) 60px;
     align-items: center;
     gap: 8px;
     min-width: 0;
@@ -401,31 +504,31 @@ sub {
     display: flex;
     gap: 2px;
     padding: 2px;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 4px;
-    background-color: rgba(16, 17, 20, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 2px;
 
     button {
         flex: 1;
-        padding: 4px 8px;
+        height: 24px;
+        padding: 0px 8px;
         border: none;
-        border-radius: 4px;
+        border-radius: 2px;
         background-color: transparent;
-        color: rgb(90, 94, 102);
+        color: var(--fadedText);
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 400;
         cursor: pointer;
-        transition: all 0.2s ease;
+        transition: color 0.2s ease, background-color 0.2s ease;
     }
 
     button:hover {
-        color: rgb(139, 143, 152);
+        color: var(--mutedText);
     }
 }
 
 .jointParameterLabels {
     font-size: 13px;
-    color: rgb(139, 143, 152);
+    color: var(--mutedText);
     text-align: right;
 }
 
@@ -443,35 +546,36 @@ input[type="range"] {
     appearance: none;
     width: 100%;
     height: 18px;
+    margin: 0px;
     background-color: transparent;
     cursor: pointer;
 }
 
 input[type="range"]::-webkit-slider-runnable-track {
-    height: 2px;
-    background-color: rgba(255, 255, 255, 0.22);
+    height: 1px;
+    background-color: rgb(100, 100, 100);
 }
 
 input[type="range"]::-moz-range-track {
-    height: 2px;
-    background-color: rgba(255, 255, 255, 0.22);
+    height: 1px;
+    background-color: rgb(100, 100, 100);
 }
 
 input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none;
-    width: 12px;
-    height: 12px;
-    margin-top: -5px;
+    width: 10px;
+    height: 10px;
+    margin-top: -4.5px;
     border-radius: 50%;
-    background-color: white;
+    background-color: black;
 }
 
 input[type="range"]::-moz-range-thumb {
-    width: 12px;
-    height: 12px;
+    width: 10px;
+    height: 10px;
     border: none;
     border-radius: 50%;
-    background-color: white;
+    background-color: black;
 }
 
 
@@ -486,7 +590,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .objectsBoxInfo input {
-    width: 100px;
+    width: 70px;
 }
 
 
@@ -495,17 +599,16 @@ input[type="range"]::-moz-range-thumb {
 .num {
     width: 100%;
     min-width: 0;
-    height: 26px;
-    padding: 0px 4px 0px 8px;
+    height: 24px;
+    padding: 0px 6px;
     border: 1px solid transparent;
-    border-radius: 4px;
-    background-color: rgb(8, 8, 10);
+    border-radius: 2px;
+    background-color: var(--surface);
     text-align: right;
+    font-size: 13px;
 
-    font-family: "Source Code Pro", monospace;
-    font-optical-sizing: auto;
-    font-weight: 350;
-    font-style: normal;
+    -moz-appearance: textfield;
+    appearance: textfield;
 }
 
 .numberInput {
@@ -514,22 +617,20 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .thetaInput .num {
-    padding-right: 14px;
-    text-align: right;
+    padding-right: 13px;
 }
 
 .unit {
     position: absolute;
     top: 50%;
-    right: 4px;
+    right: 6px;
     transform: translateY(-50%);
-    color: rgb(139, 143, 152);
     pointer-events: none;
 }
 
 .num:focus {
     outline: none;
-    border-color: rgba(120, 170, 255, 0.55);
+    border-color: var(--focus);
 }
 
 .num::-webkit-inner-spin-button {
@@ -544,33 +645,13 @@ input[type="range"]::-moz-range-thumb {
 
 .buttonRow {
     display: flex;
-    gap: 8px;
-    margin-top: 10px;
+    gap: 6px;
+    margin-top: 8px;
 }
 
 .btnIcon {
     font-size: 16px;
     font-weight: 600;
-}
-
-
-.presetSelect {
-    flex: 1;
-    height: 32px;
-    padding: 0px 12px;
-    border-style: solid;
-    border-color: rgba(255, 255, 255, 0.1);
-    border-width: 1px;
-    border-radius: 4px;
-    background-color: rgb(18, 19, 22);
-    font-size: 13px;
-    cursor: pointer;
-    outline: none;
-}
-
-.presetSelect:focus {
-    outline: none;
-    border-color: rgba(120, 170, 255, 0.55);
 }
 
 
@@ -587,21 +668,21 @@ input[type="range"]::-moz-range-thumb {
 .readoutBox {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     padding: 7px 10px;
-    border-radius: 4px;
-    background-color: rgba(16, 17, 20, 0.55);
+    border-radius: 2px;
+    background-color: var(--surface);
     font-size: 13px;
-    color: rgb(139, 143, 152);
+    color: var(--mutedText);
 }
 
 .readoutValue {
     font-size: 15px;
-    font-weight: 500;
-    color: rgb(236, 238, 242);
+    color: var(--text);
 
     font-family: "Source Code Pro", monospace;
     font-optical-sizing: auto;
-    font-weight: 350;
+    font-weight: 400;
     font-style: normal;
 }
 
@@ -613,12 +694,11 @@ input[type="range"]::-moz-range-thumb {
 
 /*Table part*/
 #perJointParameterTable tr > :first-child {
-    width: 70px;
+    width: 58px;
 }
 
 .tableStart {
-    font-size: 12px;
-    opacity: 1 !important;
+    color: var(--text) !important;
 }
 
 
@@ -629,11 +709,15 @@ input[type="range"]::-moz-range-thumb {
 
 #perJointParameterTable th,
 #perJointParameterTable td {
-    border: 0.5px solid rgba(255, 255, 255, 0.2);
-    padding: 8px;
+    border: 1px solid var(--border);
+    padding: 8px 2px;
     font-size: 12px;
     text-align: center;
-    opacity: 0.5;
+    color: var(--mutedText);
+}
+#perJointParameterTable th {
+    color: var(--text);
+    font-weight: 500;
 }
 
 /* Remove the borders on the top */
@@ -654,37 +738,19 @@ input[type="range"]::-moz-range-thumb {
 
 
 
-/*
-let jointColorsInOrder = [
-    "rgba(248, 47, 47, 1)",
-    "rgba(47, 154, 248, 1)",
-    "rgba(47, 248, 64, 1)",
-    "rgba(248, 218, 47, 1)",
-    "rgba(213, 61, 243, 1)",
-    "rgba(255, 255, 255, 1)"
-];
-*/
+/* Colors come from jointColorsInOrder in shared2d.js */
 .pjptJointIcon {
-    width: 14px;
-    height: 14px;
+    width: 10px;
+    height: 10px;
     border-radius: 100%;
 }
 
-#pjptJoint1Icon {
-    background-color: rgba(248, 47, 47, 1);
-}
-#pjptJoint2Icon {
-    background-color: rgba(47, 154, 248, 1);
-}
-#pjptJoint3Icon {
-    background-color: rgba(47, 248, 64, 1);
-}
-#pjptJoint4Icon {
-    background-color: rgba(248, 218, 47, 1);
-}
-#pjptJoint5Icon {
-    background-color: rgba(213, 61, 243, 1);
-}
-#pjptJoint6Icon {
-    background-color: white;
+
+
+
+.bigDivider {
+    width: 100%;
+    height: 0.5px;
+    background-color: var(--panelEdge);
+    margin-top: -20px;
 }

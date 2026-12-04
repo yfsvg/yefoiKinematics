@@ -22,6 +22,8 @@
 
 </div>
 
+<div id="canvasLabels"></div>
+
 
 
 
@@ -32,6 +34,8 @@
         <img src="assets/logo.svg" id="icon">
         <p>yefoiKinematics</p>
     </div>
+
+    <div class="bigDivider"></div>
 
     <div class="uiBox">
         <h2 class="sectionTitle">Visualization Type</h2>
@@ -44,7 +48,7 @@
                 <a href="ik2d.html">IK</a>
             </div>
 
-            <div style="width: 1px; height: 40px; background-color: rgba(255, 255, 255, 0.08);"></div>
+            <div style="width: 1px; height: 40px; background-color: var(--border);"></div>
 
             <div class="splitOptionsElement">
                 <a href="fk2d.html" class="chosen">2D</a>
@@ -54,7 +58,7 @@
     </div>
 
 
-    <div class="uiBox">
+    <div class="uiBox" style="margin-bottom: 16px;">
         <h2 class="sectionTitle">Manage Joints</h2>
 
         <div id="jointList">
@@ -87,6 +91,9 @@
         </div>
 
     </div>
+
+
+    <div class="bigDivider"></div>
 
     <div class="uiBox">
         <h2 class="sectionTitle">Manage Simulation Objects</h2>
@@ -125,20 +132,29 @@
 
 
 
-<div class="sidebar right">
-    <div class="uiBox">
+<div class="sidebar right closed" id="rightSidebar">
+    <div id="iconTopArea">
+        <img src="assets/logo.svg" id="icon">
+        <p>yefoiKinematics</p>
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
         <h2 class="sectionTitle">End-effector Position</h2>
 
         <div class="readout">
-            <div class="readoutBox"><p>x:</p><p class="readoutValue">0.00</p></div>
-            <div class="readoutBox"><p>y:</p><p class="readoutValue">0.00</p></div>
-            <div class="readoutBox"><p>θ:</p><p class="readoutValue">0.0°</p></div>
-            <div class="readoutBox"><p>φ:</p><p class="readoutValue">0.0°</p></div>
+            <div class="readoutBox"><p>x:</p><p class="readoutValue" id="endEffectorX">0.00</p></div>
+            <div class="readoutBox"><p>y:</p><p class="readoutValue" id="endEffectorY">0.00</p></div>
+            <div class="readoutBox"><p>θ:</p><p class="readoutValue" id="endEffectorTheta">0.0°</p></div>
+            <div class="readoutBox"><p>φ:</p><p class="readoutValue" id="endEffectorPhi">0.0°</p></div>
 
         </div>
     </div>
 
-    <div class="uiBox" style="display: flex; gap: 8px;">
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="display: flex; gap: 8px; margin-bottom: 16px;">
         <h2 class="sectionTitle">Per-joint Parameter Tables</h2>
 
         <table id="perJointParameterTable">
@@ -146,7 +162,6 @@
                 <tr>
                     <th></th>
                     <th style="opacity: 1; display: flex; justify-content: center; gap: 5px;">
-                        <div id="pjptJoint1Icon" class="pjptJointIcon"></div>
                         Joint 1
                     </th>
                 </tr>
@@ -187,6 +202,8 @@
 
     </div>
 
+    <div class="bigDivider"></div>
+
     <div class="uiBox" style="display: flex; gap: 8px;">
         <h2 class="sectionTitle">In-Depth Joint Analysis</h2>
 
@@ -200,7 +217,7 @@
                 <option value="equations">Written out FK equations</option>
             </select>
         </div>
-
+    
 
         <div id="jointAnalysisOutput">
 
@@ -212,6 +229,10 @@
 
 
 </div>
+
+<!-- Has to stay right after the sidebar, the css uses that to slide it along -->
+
+<button id="rightSidebarToggle" onclick="toggleRightSidebar()" aria-label="Resultant data" aria-controls="rightSidebar" aria-expanded="false" title="Show resultant data"></button>
 
 
 </body>
