@@ -223,13 +223,13 @@ sub {
 }
 .sidebar.right.closed {
     transform: translateX(100%);
-    visibility: hidden; /* so tab can't reach the inputs inside while it's collapsed */
+    visibility: hidden;
 }
 
 #rightSidebarToggle {
     position: fixed;
     top: 16px;
-    right: 399px; /* sidebar width - 1 so it covers the edge line */
+    right: 399px;
     width: 28px;
     height: 44px;
     padding: 0px;
@@ -260,12 +260,16 @@ sub {
     transform: rotate(90deg);
 }
 
+
 @media (prefers-reduced-motion: reduce) {
     .sidebar.right,
     #rightSidebarToggle {
         transition: none;
     }
 }
+
+
+
 
 
 
@@ -452,6 +456,13 @@ sub {
 
 
 
+
+
+
+
+
+
+
 /* joints*/
 
 #jointList {
@@ -531,6 +542,7 @@ sub {
     color: var(--mutedText);
     text-align: right;
 }
+
 
 
 
@@ -749,6 +761,7 @@ input[type="range"]::-moz-range-thumb {
 
 
 .bigDivider {
+    flex-shrink: 0; /* otherwise the sidebar squashes it to 0px once the content overflows */
     width: 100%;
     height: 0.5px;
     background-color: var(--panelEdge);
