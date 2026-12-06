@@ -204,133 +204,13 @@ window.addEventListener("DOMContentLoaded", () => {
     document.addEventListener('click', e => e.target.closest('.sectionTitle')?.parentElement.classList.toggle('collapsed'));
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-    // Zooming and panning while adjusting ground line
-    const viewport = document.querySelector(".viewport")
-    const groundLine = viewport.querySelector(".groundLine")
-
-    const gridSizes = [200, 200, 40, 40];
-
-    let dragging = false;
-    let lastPointerX = 0;
-    let lastPointerY = 0;
-
-
-    groundLine.style.bottom = "auto"
-
-    // The left bar is solid, so start with the robot centered in the space next to it
-    panX = document.querySelector(".sidebar").offsetWidth / 2;
-
-
-    function updateViewArea() {
-        const width = window.innerWidth;
-        const height = window.innerHeight;
-
-        viewport.style.backgroundSize = gridSizes.map(size => `${size * zoom}px ${size * zoom}px`).join(", ");
-        viewport.style.backgroundPosition = gridSizes.map(size => `${width / 2 + panX}px ${height / 2 + (height * 0.22 - size) * zoom + panY}px`).join(", ");
-        groundLine.style.top = `${height / 2 + height * 0.22 * zoom + panY}px`;
-    }
-    
-
-
-
-    viewport.addEventListener("wheel", e => {
-        // Necessary to prevent native browser scrolling behavior with the scroll line and stuff
-        e.preventDefault();
-
-        const newZoom = Math.min(5, Math.max(0.2, zoom * Math.exp(-e.deltaY * 0.001)));
-        const factor = newZoom / zoom;
-        panX = (e.clientX - window.innerWidth / 2) * (1 - factor) + panX * factor;
-        panY = (e.clientY - window.innerHeight / 2) * (1 - factor) + panY * factor;
-        zoom = newZoom;
-
-        updateViewArea();
-        draw();
-        
-    }, { passive: false }); // ^^
-
-    viewport.addEventListener("pointerdown", e => {
-        if (e.button != 0) {
-            return
-        }
-        dragging = true;
-        lastPointerX = e.clientX;
-        lastPointerY = e.clientY;
-        viewport.setPointerCapture(e.pointerId);
-
-        viewport.classList.add("dragging");
-    });
-
-    
-
-    viewport.addEventListener("pointermove", e => {
-        if (!dragging) {
-            return
-        }
-        panX += e.clientX - lastPointerX;
-        panY += e.clientY - lastPointerY;
-        lastPointerX = e.clientX;
-        lastPointerY = e.clientY;
-
-        updateViewArea();
-        draw()
-
-    });
-
-
-    ["pointerup", "pointercancel"].forEach(eventName => viewport.addEventListener(eventName, () => {
-        dragging = false;
-        viewport.classList.remove("dragging");
-    }));
-    window.addEventListener("resize", updateViewArea);
-    updateViewArea();
-
 });
 
 
 
 
 
-// Toggling on and off the relative and absolute bounded/unbounded
-// NOTE: + bounded these are both in html rather than 
 
-function relativeToggle(t) {
-    relative = t;
-    if (t) {
-        document.getElementById("relativeAngleOption").classList.add("chosen");
-        document.getElementById("absoluteAngleOption").classList.remove("chosen");
-    } else {
-        document.getElementById("absoluteAngleOption").classList.add("chosen");
-        document.getElementById("relativeAngleOption").classList.remove("chosen");
-    }
-
-    draw();
-    
-}
-function boundedToggle(t) {
-    bounded = t;
-    if (t) {
-        document.getElementById("boundedYesOption").classList.add("chosen");
-        document.getElementById("boundedNoOption").classList.remove("chosen");
-    } else {
-        document.getElementById("boundedNoOption").classList.add("chosen");
-        document.getElementById("boundedYesOption").classList.remove("chosen");
-    }
-
-    draw();
-}
 
 
 

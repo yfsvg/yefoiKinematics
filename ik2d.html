@@ -3,15 +3,241 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>2D IK - yefoiKinematics</title>
+    <title>2D FK - yefoiKinematics</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Source+Code+Pro:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="style.css">
+    <script src="js/ik2d.js"></script>
+    <script type="" src="js/shared2d.js"></script>
 </head>
 <body>
+
+
+<div class="viewport">
+    <div class="groundLine"></div>
+    <canvas id="scene"></canvas>
+
+</div>
+
+<div id="canvasLabels"></div>
+
+
+
+
+<div class="sidebar">
+
+
+    <div id="iconTopArea">
+        <img src="assets/logo.svg" id="icon">
+        <p>yefoiKinematics</p>
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox">
+        <h2 class="sectionTitle">Visualization Type</h2>
+        
     
+
+        <div style="display: flex; align-items: center; gap: 12px;">
+            <div class="splitOptionsElement">
+                <a href="fk2d.html" title="Forward Kinematics Simulation">FK</a>
+                <a title="Inverse Kinematics Simulation" class="chosen">IK</a>
+            </div>
+
+            <div style="width: 1px; height: 40px; background-color: var(--border);"></div>
+
+            <div class="splitOptionsElement">
+                <a title="2D" class="chosen">2D</a>
+                <a href="ik3d.html" title="3D">3D</a>
+            </div>
+        </div>
+    </div>
+
+
+    <div class="bigDivider" style="margin-top: 0px;"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">Manage Joints</h2>
+
+        <div id="jointList">
+            <div class="joint" style="display: flex; align-items: center; justify-content: center; height: 50px;" id="emptyJointListElement">
+                <p style="font-size: 12px; opacity: 0.5;">No joints here yet. Press "Add joint" to start the magic.</p>
+            </div>
+            
+
+
+            <!-- Add more through js, check shared2d.js -->
+
+        </div>
+
+        <div class="buttonRow">
+            <button id="addJoint"><span class="btnIcon">+</span>Add Joint</button>
+            <button id="removeJoint"><span class="btnIcon">−</span>Remove</button>
+        </div>
+
+
+        <!-- Other options -->
+        <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Angle Mode</p>
+        <div class="splitOptionsElement">
+            <button class="chosen" id="relativeAngleOption" onclick="relativeToggle(true)">Relative</button>
+            <button id="absoluteAngleOption" onclick="relativeToggle(false)">Absolute</button>
+        </div>
+
+        <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Bounded?</p>
+        <div class="splitOptionsElement">
+            <button id="boundedYesOption" onclick="boundedToggle(true)">Yes</button>
+            <button class="chosen" id="boundedNoOption" onclick="boundedToggle(false)">No</button>
+
+        </div>
+
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox">
+        <h2 class="sectionTitle">Manage Simulation Objects</h2>
+
+        <div style="display: flex; flex: 1; gap: 10px">
+            
+            <div style="display: flex; flex-direction: column; gap: 7px; width: 50%;">
+                <div class="objectsBoxInfo"><span>Width</span><input type="number" class="num" value="0.8" step="0.1"></div>
+                <div class="objectsBoxInfo"><span>Height</span><input type="number" class="num" value="0.8" step="0.1"></div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 7px; width: 50%;">
+                <div class="objectsBoxInfo"><span>X</span><input type="number" class="num" value="0.8" step="0.1"></div>
+                <div class="objectsBoxInfo"><span>Y</span><input type="number" class="num" value="0.8" step="0.1"></div>
+            </div>
+        </div>
+
+        <div class="buttonRow">
+            <button><span class="btnIcon">+</span>Create</button>
+            <button><span class="btnIcon">−</span>Remove</button>
+        </div>
+
+
+    </div>
+
+
+
+
+</div>
+
+
+
+
+
+
+
+
+<div class="sidebar right closed" id="rightSidebar">
+    <div id="iconTopArea">
+        <img src="assets/logo.svg" id="icon">
+        <p>yefoiKinematics</p>
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">End-effector Position</h2>
+
+        <div class="readout">
+            <div class="readoutBox"><p>x:</p><p class="readoutValue" id="endEffectorX">0.00</p></div>
+            <div class="readoutBox"><p>y:</p><p class="readoutValue" id="endEffectorY">0.00</p></div>
+            <div class="readoutBox"><p>θ:</p><p class="readoutValue" id="endEffectorTheta">0.0°</p></div>
+            <div class="readoutBox"><p>φ:</p><p class="readoutValue" id="endEffectorPhi">0.0°</p></div>
+
+        </div>
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="display: flex; gap: 8px; margin-bottom: 16px;">
+        <h2 class="sectionTitle">Per-joint Parameter Tables</h2>
+
+        <table id="perJointParameterTable">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th style="opacity: 1; display: flex; justify-content: center; gap: 5px;">
+                        Joint 1
+                    </th>
+                </tr>
+            </thead>
+
+
+            <tbody>
+                <tr id="pjptCol1">
+                    <td class="tableStart">i</td>
+                    <td>-</td>
+                </tr>
+                <tr id="pjptCol2">
+                    <td class="tableStart">Type</td>
+                    <td>-</td>
+                </tr>
+                <tr id="pjptCol3">
+                    <td class="tableStart">θᵢ (rel)</td>
+                    <td>-</td>
+                </tr>
+                <tr id="pjptCol4">
+                    <td class="tableStart">θᵢ (abs)</td>
+                    <td>-</td>
+                </tr>
+                <tr id="pjptCol5">
+                    <td class="tableStart">Lᵢ</td>
+                    <td>-</td>
+                </tr>
+                <tr id="pjptCol6">
+                    <td class="tableStart">xᵢ, yᵢ</td>
+                    <td>-</td>
+
+                </tr>
+            </tbody>
+            
+
+
+        </table>
+
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="display: flex; gap: 8px;">
+        <h2 class="sectionTitle">In-Depth Joint Analysis</h2>
+
+        <div class="analysisSelectRow">
+            <select name="" id="jointAnalysisSelect"><!--Added in shared 2d js--></select>
+            <select id="analysisTypeSelect">
+                <option value="none">None</option> 
+            </select>
+        </div>
+    
+
+        <div id="jointAnalysisOutput">
+
+            <!-- Filled by updateJointAnalysis() in js -->
+        </div>
+
+
+    </div>
+
+
+</div>
+
+
+
+<button id="rightSidebarToggle" onclick="toggleRightSidebar()" aria-label="Resultant data" aria-controls="rightSidebar" aria-expanded="false" title="Show resultant data"></button>
+
+
+<!--  -->
+<div id="extrasArea">
+
+</div>
+
+
 </body>
 </html>
