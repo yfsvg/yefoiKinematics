@@ -238,11 +238,17 @@ function draw() {
             c.strokeStyle = jointColorsInOrder[reachableStatus];
             c.stroke();
 
+
+            // Draw target as a small red circle
+            c.beginPath();
+            c.arc(originX + document.getElementById("targetX").value * 100 * zoom, originY - document.getElementById("targetY").value * 100 * zoom, 6 * zoom, 0, Math.PI * 2);
+            c.fillStyle = jointColorsInOrder[0];
+            c.fill();
+            
         }
 
 
     }
-    
     
     // Draw joints and rotation points
     for (let i = 0; i < jointsNow; i++) {
