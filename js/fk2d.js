@@ -198,9 +198,6 @@ window.addEventListener("DOMContentLoaded", () => {
 
     // Either analysis dropdown changing just redraws, draw() refreshes the analysis box too
     ["jointAnalysisSelect", "analysisTypeSelect"].forEach(id => document.getElementById(id)?.addEventListener("change", draw));
-    
-
-    // Giving UI boxes collapsability
     document.addEventListener('click', e => e.target.closest('.sectionTitle')?.parentElement.classList.toggle('collapsed'));
 
 

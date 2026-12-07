@@ -767,3 +767,20 @@ input[type="range"]::-moz-range-thumb {
     background-color: var(--panelEdge);
     margin-top: -20px;
 }
+
+
+
+
+/* IK */
+
+/* Greyed out controls that don't apply right now, js adds/removes it */
+.disabledOption {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+button:disabled {
+    opacity: 0.4;
+    cursor: default;
+    pointer-events: none;
+}

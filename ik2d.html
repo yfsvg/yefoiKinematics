@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>2D FK - yefoiKinematics</title>
+    <title>2D IK - yefoiKinematics</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -61,6 +61,99 @@
     <div class="bigDivider" style="margin-top: 0px;"></div>
 
     <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">End-effector target</h2>
+
+        <p class="smallLabel" style="margin-bottom: 8px;">Position</p>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+            <div class="objectsBoxInfo"><span>x</span><input type="number" class="num" id="targetX" value="2.40" step="0.1"></div>
+            <div class="objectsBoxInfo"><span>y</span><input type="number" class="num" id="targetY" value="1.10" step="0.1"></div>
+        </div>
+
+
+        <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Orientation φ</p>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center;">
+            <div class="splitOptionsElement">
+
+                <button class="chosen" id="orientationOffOption" onclick="orientationToggle(false)">Off</button>
+                <button id="orientationOnOption" onclick="orientationToggle(true)">On</button>
+
+            </div>
+            
+            <div class="objectsBoxInfo disabledOption" id="targetPhiBox"><span>φ</span><span class="numberInput thetaInput"><input type="number" class="num" id="targetPhi" value="0" step="1"><span class="unit" aria-hidden="true">°</span></span></div>
+        </div>
+
+
+
+        <div id="reachStatus" style="--reachColor: rgb(30, 160, 45); display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--reachColor) 45%, transparent); border-radius: 2px; background-color: color-mix(in srgb, var(--reachColor) 10%, transparent); font-size: 13px;">
+            <span style="width: 8px; height: 8px; border-radius: 50%; background-color: var(--reachColor);"></span>
+            <span id="reachStatusText">Reachable</span>
+            <span id="reachRange" style="margin-left: auto; font-size: 11px; color: var(--fadedText); font-family: 'Source Code Pro', monospace;">0.00 ≤ r ≤ 0.00</span>
+        </div>
+
+        <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--mutedText);"><input type="checkbox" id="showWorkspace" checked style="accent-color: var(--text);"> Show reachable workspace</label>
+    </div> 
+
+    
+
+    
+    <div class="bigDivider"></div>
+
+    <!-- Solver: how the joint angles get found -->
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">Solver</h2>
+
+        <p class="smallLabel" style="margin-bottom: 8px;">Method</p>
+        <select id="solverMethod" style="width: 100%; padding: 6px;">
+            <option value="analytical">Analytical (2-link)</option>
+            <option value="transpose">Jacobian transpose</option>
+            <option value="pseudoinverse">Jacobian pseudoinverse</option>
+            <option value="dls">Damped least squares</option>
+            <option value="ccd">CCD</option>
+            <option value="fabrik">FABRIK</option>
+        </select>
+
+
+        <!-- There are additional constraints and such in relation to analytical methods which im pretty sure is ALL of them except for analytical, not sure aobut those -->
+        <div id="iterativeOptions" style="display: none;">
+            <p>Iterative methods coming later</p>
+        </div>
+
+        <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Run mode</p>
+        <div class="splitOptionsElement">
+            <button class="chosen" id="runModeLiveOption" onclick="runModeSelectAndUnselect('live')">Live</button>
+            <button id="runModeStepOption" onclick="runModeSelectAndUnselect('step')">Step</button>
+
+            <button id="runModeEasingOption" onclick="runModeSelectAndUnselect('easing')">Easing</button>
+        </div>
+
+    
+
+
+        <div class="buttonRow">
+            <button id="solveButton">Solve</button>
+            <button id="stepButton">Step ›</button>
+            <button id="resetButton">Reset</button>
+        </div>
+
+
+
+    </div>
+
+
+
+
+
+
+
+
+
+
+
+
+    <div class="bigDivider"></div>
+
+
+    <div class="uiBox" style="margin-bottom: 16px;">
         <h2 class="sectionTitle">Manage Joints</h2>
 
         <div id="jointList">
@@ -70,21 +163,13 @@
             
 
 
-            <!-- Add more through js, check shared2d.js -->
+            <!-- Add more through js, check ik2d.js -->
 
         </div>
 
         <div class="buttonRow">
             <button id="addJoint"><span class="btnIcon">+</span>Add Joint</button>
             <button id="removeJoint"><span class="btnIcon">−</span>Remove</button>
-        </div>
-
-
-        <!-- Other options -->
-        <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Angle Mode</p>
-        <div class="splitOptionsElement">
-            <button class="chosen" id="relativeAngleOption" onclick="relativeToggle(true)">Relative</button>
-            <button id="absoluteAngleOption" onclick="relativeToggle(false)">Absolute</button>
         </div>
 
         <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Bounded?</p>
@@ -97,6 +182,7 @@
     </div>
 
     <div class="bigDivider"></div>
+
 
     <div class="uiBox">
         <h2 class="sectionTitle">Manage Simulation Objects</h2>
@@ -117,6 +203,7 @@
         <div class="buttonRow">
             <button><span class="btnIcon">+</span>Create</button>
             <button><span class="btnIcon">−</span>Remove</button>
+            
         </div>
 
 
@@ -126,7 +213,6 @@
 
 
 </div>
-
 
 
 
