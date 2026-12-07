@@ -44,8 +44,8 @@
 
         <div style="display: flex; align-items: center; gap: 12px;">
             <div class="splitOptionsElement">
-                <a href="fk2d.html" title="Forward Kinematics Simulation">FK</a>
-                <a title="Inverse Kinematics Simulation" class="chosen">IK</a>
+                <a href="fk2d.html" title="Forward Kinematics Simulation" id="fkChoice">FK</a>
+                <a title="Inverse Kinematics Simulation" class="chosen" id="ikChoice">IK</a>
             </div>
 
             <div style="width: 1px; height: 40px; background-color: var(--border);"></div>
@@ -90,7 +90,7 @@
             <span id="reachRange" style="margin-left: auto; font-size: 11px; color: var(--fadedText); font-family: 'Source Code Pro', monospace;">0.00 ≤ r ≤ 0.00</span>
         </div>
 
-        <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--mutedText);"><input type="checkbox" id="showWorkspace" checked style="accent-color: var(--text);"> Show reachable workspace</label>
+        <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--mutedText);"><input type="checkbox" id="showReachable" checked style="accent-color: var(--text);"> Show reachable ring</label>
     </div> 
 
     
@@ -319,9 +319,11 @@
 <button id="rightSidebarToggle" onclick="toggleRightSidebar()" aria-label="Resultant data" aria-controls="rightSidebar" aria-expanded="false" title="Show resultant data"></button>
 
 
-<!--  -->
+<!-- Little corner for resetting camera and zooming in and out and settings -->
 <div id="extrasArea">
-
+    <div id="zoomIn"></div>
+    <div id="zoomOut"></div>
+    <div id="zoomHome"></div>
 </div>
 
 

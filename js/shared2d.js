@@ -7,7 +7,7 @@ let relative = true, bounded = false;
 
 let jointTypes = []; // "rotational" or "prismatic" for each joint, same order as the joint list
 
-let jointColorsInOrder = [
+const jointColorsInOrder = [
     "rgba(248, 47, 47, 1)",
     "rgba(47, 154, 248, 1)",
     "rgba(47, 248, 64, 1)",
@@ -16,7 +16,7 @@ let jointColorsInOrder = [
     "rgba(255, 130, 30, 1)"
 ];
 
-let transparentJointColorsInOrder = [
+const transparentJointColorsInOrder = [
     "rgba(248, 47, 47, 0.4)",
     "rgba(47, 154, 248, 0.4)",
     "rgba(47, 248, 64, 0.4)",
@@ -29,7 +29,6 @@ const lineColor = "rgba(0, 0, 0, 0.75)"; // outlines of the robot on the canvas
 
 
 
-// Should I expand this project to be a general kinematics sim?
 
 
 
@@ -40,6 +39,7 @@ const lineColor = "rgba(0, 0, 0, 0.75)"; // outlines of the robot on the canvas
 
 
 
+// Drawing canvas
 window.addEventListener("DOMContentLoaded", () => {
     // Zooming and panning while adjusting ground line
     const viewport = document.querySelector(".viewport")
@@ -57,6 +57,11 @@ window.addEventListener("DOMContentLoaded", () => {
     // The left bar is solid, so start with the robot centered in the space next to it
     panX = document.querySelector(".sidebar").offsetWidth / 2;
 
+    if (document.getElementById("fkChoice").classList.contains("chosen")) {
+        fk = true;
+    } else {
+        fk = false;
+    }
 
     function updateViewArea() {
         const width = window.innerWidth;
@@ -120,6 +125,25 @@ window.addEventListener("DOMContentLoaded", () => {
     }));
     window.addEventListener("resize", updateViewArea);
     updateViewArea();
+
+
+    document.getElementById("zoomIn").addEventListener("click", () => {
+        zoom *= 1.25;
+        updateViewArea() 
+        draw();
+    })
+    document.getElementById("zoomOut").addEventListener("click", () => {
+        zoom *= 0.8;
+        updateViewArea() 
+        draw();
+    })
+    document.getElementById("zoomHome").addEventListener("click", () => {
+        panX = 0;
+        panY = 0;
+        zoom = 1;
+        updateViewArea() 
+        draw();
+    })
 
 
 })
@@ -194,6 +218,30 @@ function draw() {
     const analysisJoint = parseInt(document.getElementById("jointAnalysisSelect").value);
     let analysisFrame = null;
     const labelPoints = []; // screen position of every joint's pivot, for the floating labels
+
+
+
+    // IF we're in IK, there are some options that must be drawn first because they're underneath
+    // Donut
+    if (!fk) {
+        reachableStatus = getIKReachable();
+        if (document.getElementById("showReachable").checked && reachableStatus !== "") {
+            c.beginPath();
+
+            c.arc(originX, originY, outerRadius * 100 * zoom, 0, Math.PI * 2, false);
+            c.moveTo(originX + innerRadius * 100 * zoom, originY); 
+            c.arc(originX, originY, innerRadius * 100 * zoom, 0, Math.PI * 2, true);
+            c.fillStyle = transparentJointColorsInOrder[reachableStatus];
+            c.fill();
+
+            c.lineWidth = 2;
+            c.strokeStyle = jointColorsInOrder[reachableStatus];
+            c.stroke();
+
+        }
+
+
+    }
     
     
     // Draw joints and rotation points
@@ -204,7 +252,7 @@ function draw() {
         const previousAngle = relative ? angle : 0;
         angle = previousAngle + parseFloat(allJointsData[i][0]) * Math.PI / 180;
 
-        // Special trick with rendering, if its prismatic
+        // Straight
         if (prismatic) {
             angle = lastAngle;
         }
@@ -496,7 +544,7 @@ function getJointFrames() {
         
     }
     
-    return frames;
+    return frames
 }
 
 
@@ -507,14 +555,14 @@ function getJointFrames() {
 
 // 2 decimals provide as 2 decimans, even if integer (Fix)
 function formatNumber(n) {
-    return (Math.abs(n) < 0.005 ? 0 : n).toFixed(2);
+    return (Math.abs(n) < 0.005 ? 0 : n).toFixed(2)
 }
 
 
 // 3x3 matrix as a grid with brackets formatting process for numbers and stringsf
 function matrixHTML(rows) {
     const cells = rows.flat().map(v => `<span>${typeof v == "number" ? formatNumber(v) : v}</span>`);
-    return `<div class="analysisMatrix">${cells.join("")}</div>`;
+    return `<div class="analysisMatrix">${cells.join("")}</div>`
 
 }
 
@@ -525,7 +573,7 @@ function matrixHTML(rows) {
 function updateJointAnalysis() {
     const output = document.getElementById("jointAnalysisOutput");
     if (!output) {
-        return;
+        return
     }
 
     const type = document.getElementById("analysisTypeSelect").value;
@@ -535,7 +583,7 @@ function updateJointAnalysis() {
     
     if (type == "none" || isNaN(i) || i < 0) {
         output.innerHTML = "";
-        return;
+        return
     }
 
     const frame = frames[i];

@@ -44,8 +44,8 @@
 
         <div style="display: flex; align-items: center; gap: 12px;">
             <div class="splitOptionsElement">
-                <a href="fk2d.html" title="Forward Kinematics Simulation" class="chosen">FK</a>
-                <a href="ik2d.html" title="Inverse Kinematics Simulation">IK</a>
+                <a href="fk2d.html" title="Forward Kinematics Simulation" class="chosen" id="fkChoice">FK</a>
+                <a href="ik2d.html" title="Inverse Kinematics Simulation" id="ikChoice">IK</a>
                 
             </div>
 
@@ -239,9 +239,11 @@
 <button id="rightSidebarToggle" onclick="toggleRightSidebar()" aria-label="Resultant data" aria-controls="rightSidebar" aria-expanded="false" title="Show resultant data"></button>
 
 
-<!--  -->
+<!-- Little corner for resetting camera and zooming in and out and settings -->
 <div id="extrasArea">
-
+    <div id="zoomIn"></div>
+    <div id="zoomOut"></div>
+    <div id="zoomHome"></div>
 </div>
 
 

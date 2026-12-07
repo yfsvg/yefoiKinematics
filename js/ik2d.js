@@ -8,7 +8,10 @@
 // global IK state prep for the future
 let lockedJoints = [];
 let orientationOn = false, elbowUp = true; // same idea as relative/bounded in shared2d.js
-let runMode = "live"; // "live", "step" or "animate"
+let runMode = "live"; // "live", "step" or "ease"
+let reachableStatus = "";
+let outerRadius;
+let innerRadius;
 
 
 // New things to add
@@ -179,8 +182,8 @@ function updateReachStatus() {
         lengths.push(parseFloat(document.getElementById(`numberInputJointLength${i}`).value) || 0); // an emptied box counts as 0
     }
 
-    const outerRadius = lengths.reduce((total, length) => total + length, 0);
-    const innerRadius = Math.max(0, 2 * Math.max(0, ...lengths) - outerRadius);
+    outerRadius = lengths.reduce((total, length) => total + length, 0); // Reaching out
+    innerRadius = Math.max(0, 2 * Math.max(0, ...lengths) - outerRadius); // Reaching in
 
     // target from base dist
     const targetX = parseFloat(document.getElementById("targetX").value) || 0;
@@ -192,24 +195,29 @@ function updateReachStatus() {
     // Within 0.05 of either radius counts as the edge, that's where the arm is fully stretched or folded (singularities)
     let reachColor = "rgb(30, 160, 45)";
     let textgiven = "Reachable";
+    reachableStatus = 2; // index into jointColorsInOrder for the donut: 2 green, 0 red, 3 yellow
 
     if (jointsNow == 0) {
         reachColor = "rgb(215, 45, 45)";
         textgiven = "Add a joint to start";
+        reachableStatus = "";
     } else if (targetDistance > outerRadius || targetDistance < innerRadius) {
         reachColor = "rgb(215, 45, 45)";
         textgiven = "Out of reach";
+        reachableStatus = 0;
     } else if (Math.abs(targetDistance - outerRadius) < 0.05 
                || (innerRadius > 0 && Math.abs(targetDistance - innerRadius) < 0.05)) {
         reachColor = "rgb(210, 150, 0)";
         textgiven = "Edging";
-    
+        reachableStatus = 3;
     }
 
 
     document.getElementById("reachStatus").style.setProperty("--reachColor", reachColor);
     document.getElementById("reachStatusText").textContent = textgiven;
     document.getElementById("reachRange").textContent = `${innerRadius.toFixed(2)} ≤ r ≤ ${outerRadius.toFixed(2)}`;
+
+    draw();
 }
 
 
@@ -221,7 +229,7 @@ function updateReachStatus() {
 
 
 // Analytical only works for 2 links and is one formula, we'll show both of the elbow ways as ghosts i think that'll look cool dynamicly
-// iterative methods all share the numeric settings, damping only means something for damped least squares
+// iterative methods all share the numeric settings, damping only means something for damped least squaresƒ
 function updateSolverOptions() {
     const method = document.getElementById("solverMethod").value;
     const iterative = document.getElementById("iterativeOptions");
@@ -389,6 +397,10 @@ function getData() {
     }
 
     return allJointsData;
+}
+
+function getIKReachable() {
+    return reachableStatus;
 }
 
 
