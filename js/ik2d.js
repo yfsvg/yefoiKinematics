@@ -14,9 +14,15 @@ let outerRadius;
 let innerRadius;
 
 
+// IK solver settings
+const maxIterations = 100;
+const tolerance = 0.001;
+const damping = 0.5; // for damped least squares
+
+
 // New things to add
 
-
+ 
 
 
 
@@ -137,7 +143,7 @@ function setJointType(jointIndex, type) {
         prismaticButton.classList.remove("chosen");
     }
 
-    draw();
+    updateReachStatus();
 }
 
 
@@ -217,6 +223,10 @@ function updateReachStatus() {
     document.getElementById("reachStatusText").textContent = textgiven;
     document.getElementById("reachRange").textContent = `${innerRadius.toFixed(2)} ≤ r ≤ ${outerRadius.toFixed(2)}`;
 
+    // Live mode solves every time something changes
+    if (runMode == "live") {
+        solveIK(maxIterations);
+    }
     draw();
 }
 
@@ -360,6 +370,22 @@ window.addEventListener("DOMContentLoaded", () => {
 
     // Anything that changes the lengths or the target can change whether it's reachable
     document.getElementById("solverMethod").addEventListener("change", updateSolverOptions);
+
+    document.getElementById("solverMethod").addEventListener("change", updateReachStatus);
+
+    document.getElementById("solveButton").addEventListener("click", () => {
+        solveIK(maxIterations);
+        draw();
+    });
+
+    document.getElementById("stepButton").addEventListener("click", () => {
+        solveIK(1);
+        draw();
+    });
+
+    document.getElementById("resetButton").addEventListener("click", resetIK);
+
+
     document.getElementById("targetX").addEventListener("input", updateReachStatus);
     document.getElementById("targetY").addEventListener("input", updateReachStatus);
 
@@ -446,3 +472,342 @@ function runModeSelectAndUnselect(mode) {
         document.getElementById("runModeEasingOption").classList.add("chosen");
     }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+// IK SOLVER setup
+// NOTE: maxIterations, tolerance and damping live at the top of this file with the other globals
+function getSolverJoints() {
+    // Data shape: [{ theta, length, min, max, canMove } etc... ]
+    const allJointsData = getData();
+    const joints = [];
+
+    for (let i = 0; i < jointsNow; i++) {
+        const prismatic = jointTypes[i] == "prismatic";
+
+        // prismatic joints slide instead of rotate, so their angle stays 0 and the solvers can't turn them
+        joints.push({
+            theta: prismatic ? 0 : parseFloat(allJointsData[i][0]) * Math.PI / 180,
+            length: parseFloat(allJointsData[i][1]) || 0,
+            min: parseFloat(document.getElementById(`numberInputJointMinAngle${i}`).value) * Math.PI / 180,
+            max: parseFloat(document.getElementById(`numberInputJointMaxAngle${i}`).value) * Math.PI / 180,
+            canMove: !prismatic && !lockedJoints[i]
+        });
+    }
+
+
+    return joints;
+}
+
+
+
+
+// fk points[i] is where joint i pivots, the last point is the end effector
+function getSolverPoints(joints) {
+    // Data format: [{ x, y } ... ], starts at the base
+    const points = [{ x: 0, y: 0 }];
+    let progressiveAngle = 0;
+    joints.forEach((joint, i) => {
+        progressiveAngle += joint.theta;
+        points.push({
+            x: points[i].x + joint.length * Math.cos(progressiveAngle),
+            y: points[i].y + joint.length * Math.sin(progressiveAngle)
+        });
+
+    });
+
+
+
+    return points;
+}
+
+
+
+
+function getSolverError(joints, target) {
+    const end = getSolverPoints(joints).at(-1);
+    return { x: target.x - end.x, y: target.y - end.y };
+}
+function rotateJoint(joint, change) {
+    if (!joint.canMove) {
+        return
+    }
+
+    const theta = joint.theta + change;
+    const wrapped = Math.atan2(Math.sin(theta), Math.cos(theta)); 
+    joint.theta = Math.min(joint.max, Math.max(joint.min, wrapped)); //clamp
+}
+
+
+
+
+// Runs the chosen solver over and over until it's close enough or runs out of tries
+// live mode passes maxIterations, step mode passes 1
+function solveIK(iterationLimit) {
+    if (jointsNow == 0) {
+        return
+    }
+
+    const method = document.getElementById("solverMethod").value;
+    const joints = getSolverJoints();
+    const target = {
+        x: parseFloat(document.getElementById("targetX").value) || 0, // an emptied box becomes 0
+        y: parseFloat(document.getElementById("targetY").value) || 0
+    };
+    const readout = document.getElementById("solverReadout"); // the little text under the solver buttons
+
+    let iterations = 0;
+    let error = getSolverError(joints, target);
+
+    // Analytical isn't iterative, it gets the answer in one go so it skips the loop below
+    if (method == "analytical") {
+        if (jointsNow != 2 || !joints[0].canMove || !joints[1].canMove) {
+            readout.textContent = "Analytical needs exactly 2 unlocked rotational joints";
+            return
+        }
+        solveAnalytical(joints, target);
+        error = getSolverError(joints, target);
+    }
+
+    // Keep going until the end effector is within tolerance of the target, or we hit the limit
+    while (method != "analytical" && iterations < iterationLimit && Math.hypot(error.x, error.y) > tolerance) {
+        if (method == "transpose") {
+            solveTranspose(joints, error);
+        } else if (method == "pseudoinverse") {
+            solvePseudoinverse(joints, error);
+        } else if (method == "dls") {
+            solveDampedLeastSquares(joints, error);
+        } else if (method == "ccd") {
+            solveCCD(joints, target);
+        } else {
+            solveFABRIK(joints, target);
+        }
+
+        iterations++;
+        error = getSolverError(joints, target); // the joints moved, so the error changed
+    }
+
+    // Give the angles to the boxes, then draw() treats it like normal FK
+    joints.forEach((joint, i) => {
+        if (joint.canMove) {
+            const degrees = (joint.theta * 180 / Math.PI).toFixed(2); // back to degrees for the boxes
+            document.getElementById(`numberInputJointTheta${i}`).value = degrees;
+            document.getElementById(`sliderInputJointTheta${i}`).value = degrees;
+        }
+    });
+    readout.textContent = `Iterations: ${iterations} · Error: ${Math.hypot(error.x, error.y).toFixed(3)}`;
+}
+
+
+
+
+// Puts every unlocked joint back to 0 and clears the readout
+function resetIK() {
+    for (let i = 0; i < jointsNow; i++) {
+        if (!lockedJoints[i]) {
+            document.getElementById(`numberInputJointTheta${i}`).value = 0;
+            document.getElementById(`sliderInputJointTheta${i}`).value = 0;
+        }
+    }
+    document.getElementById("solverReadout").textContent = "";
+    draw();
+}
+
+
+
+
+// SOLVER 1: Analytical (2-link)
+// The base, elbow and target make a triangle with 3 known sides, so law of cosines gives the elbow angle directly
+function solveAnalytical(joints, target) {
+    const L1 = joints[0].length, L2 = joints[1].length;
+
+    // Law of cosines solved for the elbow angle, the top part is (distance to target)² minus both links squared
+    // Out of reach goes past -1 to 1, clamping it makes the arm stretch (or fold) as close as it can
+    const cosTheta2 = (target.x ** 2 + target.y ** 2 - L1 ** 2 - L2 ** 2) / (2 * L1 * L2);
+    let theta2 = Math.acos(Math.min(1, Math.max(-1, cosTheta2))); //clamp, acos breaks outside -1 to 1
+    if (elbowUp) {
+        theta2 = -theta2; // both signs reach the target, this is the other elbow
+    }
+
+    // Angle to the target, minus how much the bent elbow throws it off
+    const theta1 = Math.atan2(target.y, target.x) - Math.atan2(L2 * Math.sin(theta2), L1 + L2 * Math.cos(theta2));
+
+    // rotateJoint takes a change, not an angle, so subtract where the joint is now
+    rotateJoint(joints[0], theta1 - joints[0].theta);
+    rotateJoint(joints[1], theta2 - joints[1].theta);
+}
+
+
+
+
+// Jacobian transpose
+// The Jacobian has one column per joint: which way the end effector moves if only that joint turns
+function getJacobian(joints) {
+    const points = getSolverPoints(joints);
+    const end = points.at(-1);
+
+    return joints.map((joint, i) => {
+        if (!joint.canMove) {
+            return { x: 0, y: 0 }; // locked
+        }
+        return { x: -(end.y - points[i].y), y: end.x - points[i].x };
+    });
+}
+
+
+
+
+// J J sub t is always a symmetric 2x2, [[a, b], [b, d]]
+function getJJT(jacobian) {
+    let a = 0, b = 0, d = 0;
+    jacobian.forEach(column => {
+        a += column.x * column.x;
+        b += column.x * column.y;
+        d += column.y * column.y;
+    });
+    return { a, b, d };
+}
+
+
+
+
+// Multiplies J sub t by a vector, which gives how much to turn each joint
+function applyJacobianTranspose(joints, jacobian, x, y) {
+    joints.forEach((joint, i) => rotateJoint(joint, jacobian[i].x * x + jacobian[i].y * y));
+}
+
+
+
+
+// Each joint turns by how much it helps the end move towards the target, scaled by a
+function solveTranspose(joints, error) {
+
+    const jacobian = getJacobian(joints);
+    const { a, b, d } = getJJT(jacobian);
+    const moveX = a * error.x + b * error.y;
+    const moveY = b * error.x + d * error.y;
+    const moveSquared = moveX ** 2 + moveY ** 2;
+    
+    if (moveSquared < 1e-12) {
+        return 
+    }
+
+    const alpha = (error.x * moveX + error.y * moveY) / moveSquared;
+
+    applyJacobianTranspose(joints, jacobian, alpha * error.x, alpha * error.y);
+}
+
+
+
+
+
+
+
+
+// Jacobian pseudoinverse
+function solvePseudoinverse(joints, error) {
+
+    const jacobian = getJacobian(joints);
+    const { a, b, d } = getJJT(jacobian);
+
+
+    const determinant = a * d - b * b;
+
+    if (determinant > 1e-6) {
+        const x = (d * error.x - b * error.y) / determinant;
+        const y = (a * error.y - b * error.x) / determinant;
+        applyJacobianTranspose(joints, jacobian, x, y);
+    } else if (a + d > 1e-6) {
+
+        const x = ((a * error.x + b * error.y) / (a + d)) * ((a * error.x + b * error.y) / (a + d));
+        const y = ((b * error.x + d * error.y) / (a + d)) * ((b * error.x + d * error.y) / (a + d));
+        applyJacobianTranspose(joints, jacobian, x, y);
+
+
+    }
+}
+
+
+
+
+// SOLVER 4: Damped least squares, Δθ = Jᵀ (J Jᵀ + λ²I)⁻¹ e
+// AI
+function solveDampedLeastSquares(joints, error) {
+    const jacobian = getJacobian(joints);
+    let { a, b, d } = getJJT(jacobian);
+
+    a += damping ** 2;
+    d += damping ** 2;
+    const determinant = a * d - b * b;
+
+    const x = (d * error.x - b * error.y) / determinant;
+    const y = (a * error.y - b * error.x) / determinant;
+    applyJacobianTranspose(joints, jacobian, x, y);
+}
+
+
+
+
+
+// CCD
+function solveCCD(joints, target) {
+    for (let i = joints.length - 1; i >= 0; i--) {
+        const points = getSolverPoints(joints); // has to be redone since the last joint just moved everything
+        const pivot = points[i];
+        const end = points.at(-1);
+
+        const endAngle = Math.atan2(end.y - pivot.y, end.x - pivot.x);
+        const targetAngle = Math.atan2(target.y - pivot.y, target.x - pivot.x);
+        rotateJoint(joints[i], targetAngle - endAngle);
+    }
+}
+
+
+
+
+
+
+// FABRIK
+function solveFABRIK(joints, target) {
+    const points = getSolverPoints(joints);
+
+
+    // Puts a point exactly one link length away from another, keeping the direction it was already in
+    function pullPoint(from, to, length) {
+        const direction = Math.atan2(to.y - from.y, to.x - from.x);
+        return { x: from.x + length * Math.cos(direction), y: from.y + length * Math.sin(direction) };
+    }
+
+
+
+    // Backward
+    points[joints.length] = target;
+    for (let i = joints.length - 1; i >= 0; i--) {
+        points[i] = pullPoint(points[i + 1], points[i], joints[i].length);
+    }
+    // Forward
+    points[0] = { x: 0, y: 0 };
+    for (let i = 0; i < joints.length; i++) {
+        points[i + 1] = pullPoint(points[i], points[i + 1], joints[i].length);
+    }
+
+
+    let progressiveAngle = 0;
+    joints.forEach((joint, i) => {
+        const linkAngle = Math.atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x); // world angle of this link
+        rotateJoint(joint, linkAngle - progressiveAngle - joint.theta); 
+        progressiveAngle += joint.theta;
+    });
+}
+
+

@@ -25,6 +25,15 @@ const transparentJointColorsInOrder = [
     "rgba(255, 130, 30, 0.4)"
 ];
 
+const superTransparentJointColorsInOrder = [
+    "rgba(248, 47, 47, 0.1)",
+    "rgba(47, 154, 248, 0.1)",
+    "rgba(47, 248, 64, 0.1)",
+    "rgba(255, 230, 0, 0.1)",
+    "rgba(213, 61, 243, 0.1)",
+    "rgba(255, 130, 30, 0.1)"
+];
+
 const lineColor = "rgba(0, 0, 0, 0.75)"; // outlines of the robot on the canvas
 
 
@@ -231,7 +240,7 @@ function draw() {
             c.arc(originX, originY, outerRadius * 100 * zoom, 0, Math.PI * 2, false);
             c.moveTo(originX + innerRadius * 100 * zoom, originY); 
             c.arc(originX, originY, innerRadius * 100 * zoom, 0, Math.PI * 2, true);
-            c.fillStyle = transparentJointColorsInOrder[reachableStatus];
+            c.fillStyle = superTransparentJointColorsInOrder[reachableStatus];
             c.fill();
 
             c.lineWidth = 2;
