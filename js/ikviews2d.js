@@ -1,9 +1,14 @@
-// Everything IK shows besides the robot itself:
-// what gets drawn under and over the arm, the analysis panels, and the little charts
-// nothing in here moves the arm, that's all in ik2d.js
+// Everything IK draws besides the arm: overlays, analysis panels, charts
+// moving the arm is ik2d.js
 
 
-// One color per solver, the same everywhere (race table + error chart)
+
+
+
+
+
+
+// Solver colors, race table + error chart
 const solverColors = {
     analytical: "#257de0",
     transpose: "#f47230",
@@ -13,15 +18,21 @@ const solverColors = {
     fabrik: "#008a17"
 };
 
-const TRAIL_POSES = 30; // more than this just turns into a blob
-const VECTOR_SCALE = 0.35; // jacobian arrows and the ellipse are speeds, at full size they'd cover everything
-const NEAR_SINGULAR_RATIO = 0.02; // short side of the ellipse / long side
+
+
+const TRAIL_POSES = 30; // more is just a blob
+const VECTOR_SCALE = 0.35; // full size covers everything
+const NEAR_SINGULAR_RATIO = 0.02; // ellipse short side / long side
 const LIMIT_SAMPLES = 40000;
 
 
 
 
-// Under the robot: reachable area, trail and the ghost elbow
+
+
+
+
+// Under the arm: reachable area, trail, ghost elbow
 function drawIKUnderlay() {
     if (document.getElementById("showReachable").checked && reachableStatus !== "") {
         drawReachableArea();
@@ -41,6 +52,10 @@ function drawIKUnderlay() {
 
 
 
+
+
+
+
 function drawReachableArea() {
     const { x: originX, y: originY } = getCanvasOrigin();
     const area = getLimitedArea();
@@ -50,7 +65,9 @@ function drawReachableArea() {
     c.moveTo(originX + innerRadius * 100 * zoom, originY);
     c.arc(originX, originY, innerRadius * 100 * zoom, 0, Math.PI * 2, true);
 
-    // With limits the full ring would be a lie, so only outline it and shade the part that's left
+
+
+    // With limits the full ring is a lie, so just outline it
     if (!area) {
         c.fillStyle = superTransparentJointColorsInOrder[reachableStatus];
         c.fill();
@@ -75,8 +92,12 @@ function drawReachableArea() {
 
 
 
-// Where the arm can really go with its limits, locks and the ground: try a lot of poses and remember which squares got hit
-// gives back null when nothing is limited, then the ring is already exactly right
+
+
+
+
+// Where the arm can really go with limits: try tons of poses, save which squares got hit
+// null = no limits, the ring is already right
 let limitedArea = null;
 let limitedAreaKey = "";
 
@@ -88,11 +109,12 @@ function getLimitedArea() {
         return null
     }
 
-    // Locked joints count with their angle, moving ones don't
+    // Only redo it when something changed
     const key = JSON.stringify([bounded, joints.map(joint => [joint.length, joint.min, joint.max, joint.canMove || joint.theta])]);
     if (key == limitedAreaKey) {
         return limitedArea;
     }
+
 
 
     const cellSize = Math.max(0.05, outerRadius / 30);
@@ -106,7 +128,7 @@ function getLimitedArea() {
             }
             let amount = getHalton(sample, bases[i]);
 
-            // The edges of the area come from joints at their limits or fully straight, so aim some samples there
+            // Edges come from maxed out or straight joints, so aim some there
             if (sample % 4 == 1) {
                 amount = clamp((amount - 0.5) * 1.6 + 0.5, 0, 1);
             }
@@ -129,13 +151,20 @@ function getLimitedArea() {
     return limitedArea;
 }
 
+
+
+
+
+
+
+
 function isInsideLimitedArea(target) {
     const area = getLimitedArea();
     if (!area) {
         return true
     }
 
-    // One square of slack, the edges are only as sharp as the squares
+    // One square of slack
     const column = Math.floor(target.x / area.cellSize);
     const row = Math.floor(target.y / area.cellSize);
     for (let i = -1; i <= 1; i++) {
@@ -151,12 +180,23 @@ function isInsideLimitedArea(target) {
 
 
 
-// Joints with other angles filled in, for drawing a pose the arm isn't in
+
+
+
+
+// Same joints, different angles
 function getJointsAt(thetas) {
     return getSolverJoints().map((joint, i) => ({ ...joint, theta: thetas[i] }));
 }
 
-// The arm after every iteration, older ones are fainter
+
+
+
+
+
+
+
+// Arm after every iteration, older = fainter
 function drawTrail() {
     if (!lastRun || lastRun.method == "analytical" || lastRun.problem != getProblemKey()) {
         return
@@ -179,7 +219,11 @@ function drawTrail() {
 
 
 
-// The other way to bend the elbow for the same target, null if there is none (or if it would give away the quiz)
+
+
+
+
+// The other elbow, null if there isn't one or it spoils the quiz
 function getOtherElbow() {
     const joints = getSolverJoints();
     const target = getTarget();
@@ -191,8 +235,8 @@ function getOtherElbow() {
     }
 
     solveAnalytical(joints, target, !elbowUp);
-    const reachesIt = getErrorSize(getSolverError(joints, target)) < 0.01; // joint limits can block it
-    const isStraight = Math.abs(Math.sin(joints[1].theta)) < 0.02; // then both elbows are the same
+    const reachesIt = getErrorSize(getSolverError(joints, target)) < 0.01; // limits can block it
+    const isStraight = Math.abs(Math.sin(joints[1].theta)) < 0.02; // same elbow twice
 
     if (!reachesIt || isStraight) {
         return null
@@ -203,7 +247,11 @@ function getOtherElbow() {
 
 
 
-// Over the robot: whatever the analysis dropdown is set to, and the target on top of everything
+
+
+
+
+// Over the arm: whatever the dropdown says, target on top
 function drawIKOverlay() {
     const type = document.getElementById("analysisTypeSelect").value;
 
@@ -218,7 +266,8 @@ function drawIKOverlay() {
     }
 
 
-    // Draw target as a small red circle, drawn even with the ring hidden so you can always grab it
+
+    // Target, always there so you can grab it
     const target = getTarget();
     if (target.phi !== null) {
         const tip = { x: target.x + 0.6 * Math.cos(target.phi), y: target.y + 0.6 * Math.sin(target.phi) };
@@ -231,12 +280,16 @@ function drawIKOverlay() {
 
 
 
-// Everything that has to keep up with the arm but isn't on the canvas
+
+
+
+
+// Keeps the stuff outside the canvas up to date
 function updateIKPanels() {
     const joints = getSolverJoints();
     const movable = joints.filter(joint => joint.canMove).length;
 
-    // One joint can never move the end in 2 directions, warning about that all the time isn't helpful
+    // 1 joint is always singular, don't bother warning
     const showChip = movable >= 2 && getManipulability(joints).ratio < NEAR_SINGULAR_RATIO;
     document.getElementById("singularityChip").style.display = showChip ? "" : "none";
 
@@ -254,13 +307,21 @@ function updateIKPanels() {
 
 
 
+
+
+
+
 // ANALYSIS PANELS
-// updateJointAnalysis() in shared2d.js asks here first, the ones FK also has stay over there
+// IK only ones, the shared ones are in shared2d.js
 const ikAnalysisTypes = ["triangle", "jacobian", "solverStep"];
+
+
 
 function isIKAnalysis(type) {
     return ikAnalysisTypes.includes(type);
 }
+
+
 
 function getIKAnalysisHTML(type) {
     if (jointsNow == 0) {
@@ -279,8 +340,12 @@ function getIKAnalysisHTML(type) {
 
 
 
+
+
+
+
 // ANALYTICAL TRIANGLE
-// base, elbow and target, null if the arm isn't a 2 link one (or 3 with orientation, then the wrist is the target)
+// base, elbow, target. null if it's not 2 links (3 with phi, then it goes to the wrist)
 function getTriangle() {
     const { arm, goal } = splitWrist(getSolverJoints(), getTarget());
     if (arm.length != 2 || jointTypes.includes("prismatic")) {
@@ -294,6 +359,13 @@ function getTriangle() {
 
     return { L1, L2, goal, elbow, reachable, ...angles };
 }
+
+
+
+
+
+
+
 
 function drawTriangle() {
     const triangle = getTriangle();
@@ -314,12 +386,19 @@ function drawTriangle() {
     drawPath([base, elbow, goal], "rgb(37, 125, 224)", 3);
     drawPath([base, goal], "rgb(37, 125, 224)", 3, [8, 6]);
 
-    // Side lengths at the middle of every side
+    // Side lengths
     const middle = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     drawCanvasText(`L1 = ${L1.toFixed(2)}`, middle(base, elbow));
     drawCanvasText(`L2 = ${L2.toFixed(2)}`, middle(elbow, goal));
     drawCanvasText(`d = ${distance.toFixed(2)}`, middle(base, goal));
 }
+
+
+
+
+
+
+
 
 function getTriangleHTML() {
     const triangle = getTriangle();
@@ -375,9 +454,13 @@ function getTriangleHTML() {
 
 
 
+
+
+
+
 // JACOBIAN
-// Manipulability ellipse: every joint turning at a combined speed of 1, how fast can the end go in each direction
-// the square roots of J Jᵀ's eigenvalues are the 2 radii
+// Manipulability ellipse: how fast the end can go in each direction
+// radii = square roots of J Jᵀ's eigenvalues
 function getManipulability(joints) {
     const JJT = getJJT(getJacobian(joints));
     const { values, vectors } = getSymmetricEigen(JJT);
@@ -389,6 +472,13 @@ function getManipulability(joints) {
         ratio: radii[0] > 0 ? radii[1] / radii[0] : 0
     };
 }
+
+
+
+
+
+
+
 
 function drawJacobian() {
     const joints = getSolverJoints();
@@ -412,6 +502,13 @@ function drawJacobian() {
         drawArrow(end, { x: end.x + column[0] * VECTOR_SCALE, y: end.y + column[1] * VECTOR_SCALE }, jointColorsInOrder[i]);
     });
 }
+
+
+
+
+
+
+
 
 function getJacobianHTML() {
     const joints = getSolverJoints();
@@ -443,8 +540,12 @@ function getJacobianHTML() {
 
 
 
+
+
+
+
 // SOLVER, ONE STEP
-// Once it's solved every step is 0, which teaches nothing. So then it goes back to the first step of the last solve
+// Already solved = every step is 0 and boring, so show the first step instead
 function getStepPose() {
     const joints = getSolverJoints();
     const target = getTarget();
@@ -458,6 +559,13 @@ function getStepPose() {
     }
     return { joints, title: "Already there, so the next step does nothing" };
 }
+
+
+
+
+
+
+
 
 function drawSolverStep() {
     const method = document.getElementById("solverMethod").value;
@@ -482,7 +590,14 @@ function drawSolverStep() {
     }
 }
 
-// The joint picked in the dropdown: a line to the end, a line to the target, and the angle between them is how much it turns
+
+
+
+
+
+
+
+// Line to the end, line to the target, the angle between is the turn
 function drawCCDStep(joints, target) {
     const record = [];
     solveCCD(copyJoints(joints), target, record);
@@ -512,6 +627,13 @@ function drawCCDStep(joints, target) {
     drawDot(end, 5, "rgb(17, 17, 17)");
 }
 
+
+
+
+
+
+
+
 function getSolverStepHTML() {
     const method = document.getElementById("solverMethod").value;
     if (method == "analytical") {
@@ -531,7 +653,8 @@ function getSolverStepHTML() {
     }
 
 
-    // The 3 jacobian solvers only differ in what goes between Jᵀ and e
+
+    // Jacobian solvers, only the part between Jᵀ and e changes
     const errorVector = getErrorVector(getSolverError(joints, target), target);
     const jacobian = getJacobian(joints, target.phi !== null);
     const JJT = getJJT(jacobian);
@@ -567,16 +690,30 @@ function getSolverStepHTML() {
     `;
 }
 
+
+
+
+
+
+
+
 function getTurnsHTML(turns) {
     const lines = turns.map((turn, i) => `Δθ<sub>${i + 1}</sub> = ${turn === undefined ? "locked" : formatAngle(toDegrees(turn))}`);
     return `<div class="analysisEquation">${lines.join("<br>")}</div>`
 }
 
+
+
+
+
+
+
+
 function getCCDStepHTML(joints, target) {
     const record = [];
     solveCCD(copyJoints(joints), target, record);
 
-    // Last joint goes first, that's the order CCD really does it in
+    // Last joint first, same as CCD
     const lines = [];
     for (let i = joints.length - 1; i >= 0; i--) {
         if (record[i]) {
@@ -593,6 +730,13 @@ function getCCDStepHTML(joints, target) {
         <div class="analysisEquation">${lines.join("<br>")}</div>
     `;
 }
+
+
+
+
+
+
+
 
 function getFabrikStepHTML(joints, target) {
     const { arm, goal } = splitWrist(joints, target);
@@ -611,8 +755,12 @@ function getFabrikStepHTML(joints, target) {
 
 
 
+
+
+
+
 // SMALL CANVASES
-// Same dpr trick as the big canvas, gives back a context that works in css pixels
+// same dpr trick as the big one
 function prepareSmallCanvas(id) {
     const small = document.getElementById(id);
     const dpr = window.devicePixelRatio || 1;
@@ -631,13 +779,19 @@ function prepareSmallCanvas(id) {
 
 
 
-// Error after every iteration, log scale since every solver ends up tiny
-// shows the race if there is one, otherwise the last solve
+
+
+
+
+// ERROR CHART
+// log scale, shows the race or just the last solve
 const chartMargin = { left: 46, right: 10, top: 8, bottom: 18 };
+
+
 
 function getChartRuns() {
     if (raceResults) {
-        // a formula has no iterations, so it's only in the table
+        // analytical has no iterations to plot
         return Object.entries(raceResults.runs).filter(([method]) => method != "analytical");
     }
     if (lastRun && lastRun.method != "analytical" && lastRun.errors.length > 1) {
@@ -646,9 +800,18 @@ function getChartRuns() {
     return [];
 }
 
+
+
 function getChartIterations(runs) {
     return Math.max(5, ...runs.map(([method, run]) => run.errors.length - 1));
 }
+
+
+
+
+
+
+
 
 function drawErrorChart() {
     const runs = getChartRuns();
@@ -671,7 +834,8 @@ function drawErrorChart() {
     };
 
 
-    // Grid, one line per power of 10
+
+    // Grid, 1 line per power of 10
     context.lineWidth = 1;
     context.fillStyle = "rgb(105, 105, 110)";
     context.textAlign = "right";
@@ -691,7 +855,8 @@ function drawErrorChart() {
     context.fillText("iteration", (left + width - right) / 2, height - 5);
 
 
-    // Tolerance, below this line counts as solved
+
+    // Tolerance, under this = solved
     const toleranceY = getY(getSolverSettings().tolerance);
     context.setLineDash([4, 4]);
     context.strokeStyle = "rgb(105, 105, 110)";
@@ -701,6 +866,9 @@ function drawErrorChart() {
     context.stroke();
     context.setLineDash([]);
 
+
+
+    // The actual lines
     runs.forEach(([method, run]) => {
         context.strokeStyle = solverColors[method];
         context.lineWidth = 2;
@@ -711,7 +879,14 @@ function drawErrorChart() {
     });
 }
 
-// Hovering the chart reads out the exact errors at that iteration
+
+
+
+
+
+
+
+// Hover text for the chart
 function getChartTip(offsetX, width) {
     const runs = getChartRuns();
     if (runs.length == 0) {
@@ -732,9 +907,13 @@ function getChartTip(offsetX, width) {
 
 
 
+
+
+
+
 // CONFIGURATION SPACE
-// Every pose of a 2 link arm is one point (θ1, θ2) on this plot
-// poses with the right x make one curve and poses with the right y another, IK is finding where they cross
+// every pose = one dot (θ1, θ2), 2 links only
+// one curve has the right x, the other the right y. IK = where they cross
 function drawConfigSpace() {
     const note = document.getElementById("configSpaceNote");
     const works = jointsNow == 2 && !jointTypes.includes("prismatic");
@@ -754,6 +933,8 @@ function drawConfigSpace() {
     const getX = theta => margin + (theta + Math.PI) / (2 * Math.PI) * size;
     const getY = theta => 6 + (Math.PI - theta) / (2 * Math.PI) * size;
 
+
+
     function drawConfigDot(theta1, theta2, radius, color, filled = true) {
         context.beginPath();
         context.arc(getX(wrapAngle(theta1)), getY(wrapAngle(theta2)), radius, 0, Math.PI * 2);
@@ -764,7 +945,9 @@ function drawConfigSpace() {
         context.stroke();
     }
 
-    // Going past 180 comes back in at -180, so lift the pen there instead of drawing across the whole plot
+
+
+    // 180 wraps to -180, lift the pen there
     function drawConfigLine(poses, color, lineWidth) {
         context.beginPath();
         let last = null;
@@ -788,7 +971,8 @@ function drawConfigSpace() {
     }
 
 
-    // Background, with the part inside the joint limits in white
+
+    // Background, white = inside the limits
     context.fillStyle = "rgb(225, 225, 225)";
     context.fillRect(margin, 6, size, size);
     context.fillStyle = "white";
@@ -803,6 +987,9 @@ function drawConfigSpace() {
     context.lineTo(margin + size, getY(0));
     context.stroke();
 
+
+
+    // Axis labels
     context.fillStyle = "rgb(105, 105, 110)";
     context.textAlign = "center";
     [-180, 0, 180].forEach(degrees => {
@@ -816,7 +1003,8 @@ function drawConfigSpace() {
     });
 
 
-    // Right x: L1 cos θ1 + L2 cos(θ1 + θ2) = x, solved for θ2. Same with sin for y. Both have 2 branches
+
+    // L1 cos θ1 + L2 cos(θ1 + θ2) = x, solved for θ2. Same for y with sin
     context.save();
     context.beginPath();
     context.rect(margin, 6, size, size);
@@ -825,7 +1013,7 @@ function drawConfigSpace() {
     const getSin = theta1 => (target.y - L1 * Math.sin(theta1)) / L2;
     const curveStep = 2 * Math.PI / 720;
 
-    // Past -1 to 1 there's no answer. The first point outside still counts as the edge, that's where the 2 branches meet
+    // Past -1 to 1 = no answer. Keep the first one outside so the 2 halves connect
     function getCurvePoint(theta1, getValue, getTheta2) {
         const isEdge = [-1, 1].some(side => Math.abs(getValue(theta1 + side * curveStep)) <= 1);
         if (Math.abs(getValue(theta1)) > 1 && !isEdge) {
@@ -852,7 +1040,8 @@ function drawConfigSpace() {
     context.restore();
 
 
-    // The 2 elbows, where the curves cross. Hollow if a joint limit is in the way
+
+    // The 2 elbows, hollow = blocked by a limit
     [true, false].forEach(up => {
         const { theta1, theta2, cosTheta2 } = getAnalyticalAngles(L1, L2, target, up);
         if (Math.abs(cosTheta2) > 1) {

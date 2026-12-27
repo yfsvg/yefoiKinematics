@@ -1,8 +1,12 @@
-// All the IK solvers, moved out of ik2d.js so the FK page can use them too (dragging the end effector)
-// nothing in here touches the page: joints and a target go in, the joints come out with new angles
+// All the IK solvers, FK uses them too for dragging
+// joints + target in, new angles out. Never touches the page
 
-// Joint shape:  { theta, length, min, max, canMove }, all angles in radians and relative to the last link
-// Target shape: { x, y, phi }, phi is null when only the position matters
+// Joint:  { theta, length, min, max, canMove }, radians, relative to the last link
+// Target: { x, y, phi }, phi null = position only
+
+
+
+
 
 
 
@@ -16,19 +20,24 @@ const solverNames = {
     fabrik: "FABRIK"
 };
 
+
+
 const DEFAULT_SOLVER_SETTINGS = {
     maxIterations: 100,
     tolerance: 0.001,
-    damping: 0.5, // damped least squares only
-    stepSize: 1 // jacobian transpose only
+    damping: 0.5, // dls only
+    stepSize: 1 // transpose only
 };
 
 
 
 
-// fk points[i] is where joint i pivots, the last point is the end effector
+
+
+
+
+// points[i] = where joint i pivots, last one = end effector
 function getSolverPoints(joints) {
-    // Data format: [{ x, y } ... ], starts at the base
     const points = [{ x: 0, y: 0 }];
     let progressiveAngle = 0;
 
@@ -46,10 +55,18 @@ function getSolverPoints(joints) {
 
 
 
-// Total angle the end effector points at
+
+
+
+
+// Which way the end effector points
 function getSolverPhi(joints) {
     return joints.reduce((total, joint) => total + joint.theta, 0);
 }
+
+
+
+
 
 
 
@@ -61,7 +78,11 @@ function copyJoints(joints) {
 
 
 
-// phi stays 0 when there is no orientation target, so it never counts towards the error
+
+
+
+
+// No phi target = phi error stays 0
 function getSolverError(joints, target) {
     const end = getSolverPoints(joints).at(-1);
     let phi = 0;
@@ -73,17 +94,25 @@ function getSolverError(joints, target) {
     return { x: target.x - end.x, y: target.y - end.y, phi };
 }
 
+
+
 function getErrorSize(error) {
     return Math.hypot(error.x, error.y, error.phi);
 }
 
-// The jacobian solvers want the error as a list, with a 3rd row only if phi matters
+
+
+// Error as a list, 3rd row only if phi matters
 function getErrorVector(error, target) {
     if (target.phi !== null) {
         return [error.x, error.y, error.phi];
     }
     return [error.x, error.y];
 }
+
+
+
+
 
 
 
@@ -100,24 +129,32 @@ function rotateJoint(joint, change) {
 
 
 
+
+
+
+
 // SOLVER 1: Analytical (2-link)
-// The base, elbow and target make a triangle with 3 known sides, so law of cosines gives the elbow angle directly
+// base, elbow, target = triangle with 3 known sides, so law of cosines
 function getAnalyticalAngles(L1, L2, target, elbowUp) {
     const distanceSquared = target.x ** 2 + target.y ** 2;
 
-    // Law of cosines solved for the elbow angle, the top part is (distance to target)² minus both links squared
+
+
+    // Elbow angle
     let cosTheta2 = 1;
     if (L1 * L2 > 0) {
         cosTheta2 = (distanceSquared - L1 ** 2 - L2 ** 2) / (2 * L1 * L2);
     }
 
-    // Out of reach goes past -1 to 1, clamping it makes the arm stretch (or fold) as close as it can
+    // Out of reach = past -1 to 1, clamp so it gets as close as it can
     let theta2 = Math.acos(clamp(cosTheta2, -1, 1));
     if (elbowUp) {
-        theta2 = -theta2; // both signs reach the target, this is the other elbow
+        theta2 = -theta2; // the other elbow
     }
 
-    // Angle to the target, minus how much the bent elbow throws it off
+
+
+    // Angle to the target minus what the elbow adds
     const targetAngle = Math.atan2(target.y, target.x);
     const elbowOffset = Math.atan2(L2 * Math.sin(theta2), L1 + L2 * Math.cos(theta2));
     const theta1 = targetAngle - elbowOffset;
@@ -128,17 +165,23 @@ function getAnalyticalAngles(L1, L2, target, elbowUp) {
 
 
 
-// Position only needs 2 links. With an orientation the 3rd link takes care of phi, so it needs exactly 3
+
+
+
+
+// Exactly 2 joints, or 3 with phi
 function canSolveAnalytical(joints, target) {
     const neededJoints = target.phi === null ? 2 : 3;
     return joints.length == neededJoints && joints.every(joint => joint.canMove);
 }
 
+
+
 function solveAnalytical(joints, target, elbowUp) {
     const { arm, goal, last } = splitWrist(joints, target);
     const { theta1, theta2 } = getAnalyticalAngles(arm[0].length, arm[1].length, goal, elbowUp);
 
-    // rotateJoint takes a change, not an angle, so subtract where the joint is now
+    // rotateJoint wants a change, not an angle
     rotateJoint(arm[0], theta1 - arm[0].theta);
     rotateJoint(arm[1], theta2 - arm[1].theta);
     finishWrist(arm, last, target);
@@ -147,9 +190,12 @@ function solveAnalytical(joints, target, elbowUp) {
 
 
 
-// Orientation trick for the solvers that only understand positions (analytical, CCD, FABRIK)
-// if the last link has to point at phi, then we already know where it has to start
-// so solve the rest of the arm for that point (the wrist) and turn the last link afterwards
+
+
+
+
+// Phi for the solvers that only do positions (analytical, CCD, FABRIK)
+// aim the rest of the arm at the wrist, turn the last link after
 function splitWrist(joints, target) {
     const last = joints.at(-1);
 
@@ -164,6 +210,8 @@ function splitWrist(joints, target) {
     };
 }
 
+
+
 function finishWrist(arm, last, target) {
     if (last) {
         rotateJoint(last, target.phi - getSolverPhi(arm) - last.theta);
@@ -173,8 +221,12 @@ function finishWrist(arm, last, target) {
 
 
 
-// The Jacobian has one column per joint: which way the end effector moves if only that joint turns
-// turning any joint turns the end effector by the same amount, that's why the 3rd row is just 1
+
+
+
+
+// One column per joint: where the end goes if only that joint turns
+// 3rd row is phi, always 1
 function getJacobian(joints, useOrientation = false) {
     const points = getSolverPoints(joints);
     const end = points.at(-1);
@@ -193,7 +245,11 @@ function getJacobian(joints, useOrientation = false) {
 
 
 
-// J Jᵀ is always symmetric, 2x2 for position and 3x3 with orientation
+
+
+
+
+// J Jᵀ, 2x2 or 3x3 with phi
 function getJJT(jacobian) {
     const size = jacobian[0].length;
     const matrix = [];
@@ -211,12 +267,18 @@ function getJJT(jacobian) {
 
 
 
-// Multiplies Jᵀ by a vector, which gives how much to turn each joint
-// also gives back those turns, before the joint limits cut them off
+
+
+
+
+// Jᵀ times a vector = how much to turn each joint
 function getJacobianTransposeTurns(jacobian, vector) {
     return jacobian.map(column => column.reduce((total, value, row) => total + value * vector[row], 0));
 }
 
+
+
+// Returns the turns before limits cut them off
 function applyTurns(joints, turns) {
     joints.forEach((joint, i) => rotateJoint(joint, turns[i]));
     return turns;
@@ -225,10 +287,14 @@ function applyTurns(joints, turns) {
 
 
 
+
+
+
+
 // SOLVER 2: Jacobian transpose, Δθ = α Jᵀ e
-// Each joint turns by how much it helps the end move towards the target, scaled by alpha
+// joints that help more turn more
 function getTransposeAlpha(jacobian, errorVector) {
-    // how far the end would move with alpha = 1, alpha is then picked so the move lands as close as possible
+    // Where the end goes with alpha = 1, then pick the alpha that lands closest
     const move = multiplyMatrixVector(getJJT(jacobian), errorVector);
     const moveSquared = move.reduce((total, value) => total + value ** 2, 0);
 
@@ -237,6 +303,8 @@ function getTransposeAlpha(jacobian, errorVector) {
     }
     return errorVector.reduce((total, value, i) => total + value * move[i], 0) / moveSquared;
 }
+
+
 
 function solveTranspose(joints, target, settings) {
     const errorVector = getErrorVector(getSolverError(joints, target), target);
@@ -249,7 +317,11 @@ function solveTranspose(joints, target, settings) {
 
 
 
-// SOLVER 3: Jacobian pseudoinverse, Δθ = Jᵀ (J Jᵀ)⁻¹ e
+
+
+
+
+// SOLVER 3: Pseudoinverse, Δθ = Jᵀ (J Jᵀ)⁻¹ e
 function solvePseudoinverse(joints, target) {
     const errorVector = getErrorVector(getSolverError(joints, target), target);
     const jacobian = getJacobian(joints, target.phi !== null);
@@ -260,11 +332,17 @@ function solvePseudoinverse(joints, target) {
 
 
 
+
+
+
+
 // SOLVER 4: Damped least squares, Δθ = Jᵀ (J Jᵀ + λ²I)⁻¹ e
-// the λ² keeps the matrix from ever being close to 0, so it can't blow up like the pseudoinverse
+// pseudoinverse but λ² stops it from blowing up
 function getDampedJJT(jacobian, damping) {
     return getJJT(jacobian).map((row, i) => row.map((value, j) => i == j ? value + damping ** 2 : value));
 }
+
+
 
 function solveDampedLeastSquares(joints, target, settings) {
     const errorVector = getErrorVector(getSolverError(joints, target), target);
@@ -277,15 +355,19 @@ function solveDampedLeastSquares(joints, target, settings) {
 
 
 
+
+
+
+
 // SOLVER 5: CCD
-// From the last joint back to the first, point each one so the end effector lines up with the target
-// record is only for the step view, it remembers what every joint saw right before it turned
+// last joint to first, each one points the end at the target
+// record is only for the step view
 function solveCCD(joints, target, record = []) {
     const { arm, goal, last } = splitWrist(joints, target);
     const before = joints.map(joint => joint.theta);
 
     for (let i = arm.length - 1; i >= 0; i--) {
-        const points = getSolverPoints(arm); // has to be redone since the last joint just moved everything
+        const points = getSolverPoints(arm); // redo, the last turn moved everything
         const pivot = points[i];
         const end = points.at(-1);
 
@@ -305,16 +387,23 @@ function solveCCD(joints, target, record = []) {
 
 
 
+
+
+
+
 // SOLVER 6: FABRIK
-// Forgets about angles and just drags the points around, first from the target back and then from the base forward
+// no angles, just drags points. Target back to base, then base forward
 function getFabrikPasses(joints, target) {
     const points = getSolverPoints(joints);
 
-    // Puts a point exactly one link length away from another, keeping the direction it was already in
+
+
+    // Same direction, but exactly one link away
     function pullPoint(from, to, length) {
         const direction = Math.atan2(to.y - from.y, to.x - from.x);
         return { x: from.x + length * Math.cos(direction), y: from.y + length * Math.sin(direction) };
     }
+
 
 
     // Backward
@@ -323,6 +412,8 @@ function getFabrikPasses(joints, target) {
         points[i] = pullPoint(points[i + 1], points[i], joints[i].length);
     }
     const backward = [...points];
+
+
 
     // Forward
     points[0] = { x: 0, y: 0 };
@@ -333,6 +424,8 @@ function getFabrikPasses(joints, target) {
     return { backward, forward: points };
 }
 
+
+
 function solveFABRIK(joints, target) {
     const { arm, goal, last } = splitWrist(joints, target);
     const before = joints.map(joint => joint.theta);
@@ -341,7 +434,7 @@ function solveFABRIK(joints, target) {
     // Points back to angles
     let progressiveAngle = 0;
     arm.forEach((joint, i) => {
-        const linkAngle = Math.atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x); // world angle of this link
+        const linkAngle = Math.atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x); // world angle
         rotateJoint(joint, linkAngle - progressiveAngle - joint.theta);
         progressiveAngle += joint.theta;
     });
@@ -353,7 +446,11 @@ function solveFABRIK(joints, target) {
 
 
 
-// One iteration of whichever solver, gives back how much it wanted to turn every joint
+
+
+
+
+// One iteration, returns how much each joint wanted to turn
 function stepSolver(method, joints, target, settings) {
     if (method == "transpose") {
         return solveTranspose(joints, target, settings);
@@ -371,16 +468,22 @@ function stepSolver(method, joints, target, settings) {
 
 
 
-// Runs the chosen solver over and over until it's close enough or runs out of tries
-// history has the angles after every iteration (for the trail), errors the error after every iteration (for the chart)
+
+
+
+
+// Loops the solver until it's close enough or out of tries
+// history = angles per iteration (trail), errors = error per iteration (chart)
 function runSolver(method, joints, target, settings, iterationLimit) {
     const result = {
         iterations: 0,
         history: [joints.map(joint => joint.theta)],
         errors: [getErrorSize(getSolverError(joints, target))],
-        movement: 0, // every joint's turning added up, in radians
-        biggestTurn: 0 // the most any joint was told to turn in one go, before limits
+        movement: 0, // all turning added up, radians
+        biggestTurn: 0 // biggest single turn, before limits
     };
+
+
 
     function record() {
         const last = result.history.at(-1);
@@ -393,14 +496,17 @@ function runSolver(method, joints, target, settings, iterationLimit) {
     }
 
 
-    // Analytical isn't iterative, it gets the answer in one go
+
+    // Analytical is one and done
     if (method == "analytical") {
         solveAnalytical(joints, target, settings.elbowUp);
         record();
         return result;
     }
 
-    // Keep going until the end effector is within tolerance of the target, or we hit the limit
+
+
+    // Everything else loops
     while (result.iterations < iterationLimit && result.errors.at(-1) > settings.tolerance) {
         const turns = stepSolver(method, joints, target, settings);
         result.biggestTurn = Math.max(result.biggestTurn, ...turns.map(Math.abs));
@@ -413,14 +519,20 @@ function runSolver(method, joints, target, settings, iterationLimit) {
 
 
 
-// Self motion: turns the joints without moving the end effector, only works with more joints than needed
-// (I - J⁺J) takes any motion and removes the part that would move the end, what's left is the null space
-// wanted is the motion to start from, pass in the direction from last time to keep going the same way
+
+
+
+
+// Self motion: joints turn, end stays put. Needs extra joints
+// (I - J⁺J) removes whatever would move the end
+// wanted = last direction, so it keeps going the same way
 function moveInNullSpace(joints, target, amount, wanted) {
     const jacobian = getJacobian(joints, target.phi !== null);
     const before = joints.map(joint => joint.theta);
 
-    // What the wanted motion does to the end effector, and the turns that would cancel it out
+
+
+    // How much it would move the end, and the turns that cancel that
     const endMotion = jacobian[0].map((value, row) => jacobian.reduce((total, column, i) => total + column[row] * wanted[i], 0));
     const correction = getJacobianTransposeTurns(jacobian, solveSymmetric(getJJT(jacobian), endMotion));
     let direction = wanted.map((value, i) => joints[i].canMove ? value - correction[i] : 0);
@@ -432,12 +544,14 @@ function moveInNullSpace(joints, target, amount, wanted) {
     direction = direction.map(value => value / size);
     applyTurns(joints, direction.map(value => value * amount));
 
-    // The jacobian is only exact for tiny steps, so pull the end back to where it was
+
+
+    // It drifts a bit, pull the end back
     for (let i = 0; i < 5; i++) {
         solvePseudoinverse(joints, target);
     }
 
-    // A joint limit got in the way, undo it
+    // Hit a joint limit, undo
     if (getErrorSize(getSolverError(joints, target)) > 0.005) {
         joints.forEach((joint, i) => joint.theta = before[i]);
         return null

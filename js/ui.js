@@ -1,9 +1,13 @@
-// Small helpers for the page itself, the same on FK and IK: word explanations, copy buttons and the chart hover
+// Page stuff FK and IK share: glossary, copy buttons, chart hover
 
 
 
 
-// Any <span class="term" data-term="..."> gets one of these when you hover or tab to it
+
+
+
+
+// Hover text for every .term
 const glossary = {
     endEffector: "End effector: the very tip of the arm, where the gripper is. It's the part you actually care about.",
     dof: "DOF (degrees of freedom): how many things can move on their own. Here that's one per joint.",
@@ -20,20 +24,33 @@ const glossary = {
 
 
 
-// One tooltip for the whole page. It's fixed so the sidebars can't cut it off
+
+
+
+
+// One tooltip for the whole page
 function showTip(text, x, y) {
     const tip = document.getElementById("tooltip");
     tip.textContent = text;
     tip.style.display = "block";
 
-    // Keep it on the screen
+    // Don't fall off the screen
     tip.style.left = `${clamp(x, 8, window.innerWidth - tip.offsetWidth - 8)}px`;
     tip.style.top = `${clamp(y, 8, window.innerHeight - tip.offsetHeight - 8)}px`;
 }
 
+
+
 function hideTip() {
     document.getElementById("tooltip").style.display = "none";
 }
+
+
+
+
+
+
+
 
 function showTermTip(event) {
     const term = event.target.closest?.(".term");
@@ -43,11 +60,17 @@ function showTermTip(event) {
     }
 }
 
+
+
 function hideTermTip(event) {
     if (event.target.closest?.(".term")) {
         hideTip();
     }
 }
+
+
+
+
 
 
 
@@ -66,20 +89,27 @@ async function copyLatex(button) {
 
 
 
+
+
+
+
 window.addEventListener("DOMContentLoaded", () => {
     const tip = document.createElement("div");
     tip.id = "tooltip";
     tip.setAttribute("role", "tooltip");
     document.body.append(tip);
 
-    document.querySelectorAll(".term").forEach(term => term.tabIndex = 0); // so the keyboard gets there too
+
+
+    document.querySelectorAll(".term").forEach(term => term.tabIndex = 0); // for tab key
     document.addEventListener("mouseover", showTermTip);
     document.addEventListener("mouseout", hideTermTip);
     document.addEventListener("focusin", showTermTip);
     document.addEventListener("focusout", hideTermTip);
 
 
-    // The matrices get redrawn all the time, so listen on the document instead of every button
+
+    // Buttons get redrawn a lot, so listen on the document
     document.addEventListener("click", event => {
         const button = event.target.closest(".copyLatexButton");
         if (button) {
@@ -88,7 +118,8 @@ window.addEventListener("DOMContentLoaded", () => {
     });
 
 
-    // Only IK has the error chart
+
+    // IK only
     const chart = document.getElementById("errorChart");
     if (chart) {
         chart.addEventListener("mousemove", event => {

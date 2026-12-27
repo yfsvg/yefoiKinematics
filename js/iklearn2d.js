@@ -1,7 +1,3 @@
-
-
-
-
 const methodNotes = {
     analytical: {
         pros: "Exact and instant, gives you both elbows.",
@@ -70,6 +66,13 @@ turn the points back into angles`
     }
 };
 
+
+
+
+
+
+
+
 function updateMethodNotes(method) {
     const { pros, cons, pseudocode } = methodNotes[method];
     document.getElementById("methodNote").innerHTML = `<b>+</b> ${pros}<br><b>−</b> ${cons}`;
@@ -79,20 +82,32 @@ function updateMethodNotes(method) {
 
 
 
-// PREDICT, THEN REVEAL
-// Solve asks 2 questions first, and everything that would give the answer away is hidden until then
+
+
+
+
+// Quiz: guess first, then solve. Spoilers stay hidden until then
 let quizRevealed = false;
+
+
 
 function isAnswerHidden() {
     return document.getElementById("quizToggle").checked && !quizRevealed;
 }
+
+
+
+
+
+
+
 
 function updateQuizMode() {
     const quizOn = document.getElementById("quizToggle").checked;
     document.getElementById("quizBox").style.display = "none";
     document.getElementById("quizResult").textContent = quizOn ? "Move the target somewhere, then press Solve." : "";
 
-    // Live would solve it before you can guess
+    // Live would spoil it
     if (quizOn && runMode == "live") {
         runModeSelectAndUnselect("easing");
     } else {
@@ -100,7 +115,14 @@ function updateQuizMode() {
     }
 }
 
-// Gives back true if it's waiting for an answer, then the solve button does nothing yet
+
+
+
+
+
+
+
+// true = still waiting for a guess, so don't solve yet
 function askPrediction() {
     if (!isAnswerHidden() || jointsNow == 0) {
         return false
@@ -111,11 +133,20 @@ function askPrediction() {
     return true
 }
 
+
+
+
+
+
+
+
 function revealPrediction() {
     const reachGuess = document.getElementById("quizReach").value;
     const turnGuess = document.getElementById("quizTurn").value;
 
-    // Solve a copy to know the answer, the real arm glides there right after
+
+
+    // Solve a copy to get the answer
     const method = document.getElementById("solverMethod").value;
     const joints = getSolverJoints();
     const target = getTarget();
@@ -127,7 +158,9 @@ function revealPrediction() {
     const settings = getSolverSettings();
     runSolver(method, joints, target, settings, settings.maxIterations);
 
-    // The arm goes straight from the old angle to the new one, so the sign of the difference is the way it turns
+
+
+    // Which way it turned, + is counterclockwise
     const turn = toDegrees(joints[0].theta - startTheta);
     let turnAnswer = "barely";
     if (turn > 5) {
@@ -135,6 +168,7 @@ function revealPrediction() {
     } else if (turn < -5) {
         turnAnswer = "clockwise";
     }
+
 
 
     quizRevealed = true;
@@ -153,15 +187,28 @@ function revealPrediction() {
 
 
 
-// CHALLENGES
+
+
+
+
+// Write challenges
 const BLOW_UP_TURNS = 10; // full circles in one step
 let elbowsFound = { problem: "", sides: new Set() };
+
+
 
 const ikChallenges = [
     { text: "Find both elbows for the same target", hint: "2 joints, analytical, then click the ghost arm.", done: false },
     { text: "Make the pseudoinverse blow up", hint: `Get it to ask a joint for more than ${BLOW_UP_TURNS} full circles in one step. Where is the ellipse a line?`, done: false },
     { text: "Beat CCD's iteration count", hint: "Pick a solver you think is faster, then race. Analytical doesn't count.", done: false }
 ];
+
+
+
+
+
+
+
 
 function finishChallenge(index) {
     if (ikChallenges[index].done) {
@@ -170,6 +217,13 @@ function finishChallenge(index) {
     ikChallenges[index].done = true;
     showChallenges();
 }
+
+
+
+
+
+
+
 
 function showChallenges() {
     document.getElementById("challengeList").innerHTML = ikChallenges.map(challenge => `
@@ -180,7 +234,14 @@ function showChallenges() {
     `).join("");
 }
 
-// Called after every solve
+
+
+
+
+
+
+
+// Runs after every solve
 function checkIKChallenges(result, method, joints, target, settings) {
     const solved = getErrorSize(getSolverError(joints, target)) <= settings.tolerance + 1e-9;
 
@@ -204,6 +265,13 @@ function checkIKChallenges(result, method, joints, target, settings) {
     }
 }
 
+
+
+
+
+
+
+
 function checkRaceChallenge() {
     const picked = raceResults.runs[document.getElementById("solverMethod").value];
     const isIterative = document.getElementById("solverMethod").value != "analytical";
@@ -212,6 +280,10 @@ function checkRaceChallenge() {
         finishChallenge(2);
     }
 }
+
+
+
+
 
 
 

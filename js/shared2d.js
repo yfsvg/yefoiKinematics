@@ -1,7 +1,7 @@
 let allJointsUI = [[30, 2]];
 let jointsNow = 0;
 let fk = true; // false means using ik
-let panX = 0, panY = 0, zoom = 1; // viewport offset + zoom, global so the canvas code can use them
+let panX = 0, panY = 0, zoom = 1; 
 
 let relative = true, bounded = false;
 let useRadians = false; // only changes how angles are shown, the inputs stay in degrees
