@@ -1,12 +1,29 @@
-// In this 
-
-
-
-
+// FK: you pick the angles, the arm shows where the end effector lands
 // Getting data must come from this file, since the parameters are going to be unique.
 // Give all parameter data into a list
 // Give list to shared2d.js
 
+
+const END_GRAB_RADIUS_PX = 30; // the gripper is big, so the grab area is too
+const THETA_STEP = 0.5; // degrees, sliders and dragging both land on this
+const MAX_TRACE_POINTS = 3000;
+const CHALLENGE_DISTANCE = 0.05; // how close counts as reaching it
+
+let draggingEnd = false;
+let draggedIntoPlace = false; // the current pose came from dragging, not from the angles
+let traceOn = false;
+let tracePoints = [];
+
+
+// Reach these by hand. The last one is the first one again but bent the other way, which is what the elbow buttons do in IK
+const fkChallenges = [
+    { x: 2, y: 1, text: "Reach (2, 1) by hand" },
+    { x: -1, y: 2.5, text: "Reach (-1, 2.5)" },
+    { x: 2, y: 1, text: "Reach (2, 1) again, but with the elbow bent the other way", otherElbow: true }
+];
+let challengeIndex = -1; // -1 means no challenge running
+let challengeSolved = false;
+let firstElbowSide = 0; // which way joint 2 was bent on challenge 1
 
 
 
@@ -24,8 +41,8 @@ function addJointToList(jointListContainer, isGripper) {
             <p class="jointName"><span class="dot" style="background-color: ${jointColorsInOrder[jointIndex]};"></span>Joint ${jointIndex + 1}</p>
             <label class="jointParameter">
                 <span class="jointParameterLabels">θ<sub>${jointIndex + 1}</sub></span>
-                <input type="range" min="-180" max="180" step="1" value="30" id="sliderInputJointTheta${jointIndex}">
-                <span class="numberInput thetaInput"><input type="number" class="num" value="30" step="1" id="numberInputJointTheta${jointIndex}"><span class="unit" aria-hidden="true">°</span></span>
+                <input type="range" min="-180" max="180" step="${THETA_STEP}" value="30" id="sliderInputJointTheta${jointIndex}">
+                <span class="numberInput thetaInput"><input type="number" class="num" value="30" step="${THETA_STEP}" id="numberInputJointTheta${jointIndex}"><span class="unit" aria-hidden="true">°</span></span>
             </label>
 
             <label class="jointParameter">
@@ -122,6 +139,7 @@ window.addEventListener("DOMContentLoaded", () => {
         if (event.target.type !== "range") return;
         const box = event.target.closest(".jointParameter").querySelector("input[type=number]");
         box.value = event.target.value;
+        draggedIntoPlace = false;
         draw();
     });
     jointList.addEventListener("change", (event) => {
@@ -142,6 +160,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
 
         box.closest(".jointParameter").querySelector("input[type=range]").value = box.value;
+        draggedIntoPlace = false;
         draw();
 
     });
@@ -167,41 +186,84 @@ window.addEventListener("DOMContentLoaded", () => {
 
     
     addJointButton.addEventListener("click", () => {
-        if (jointsNow == 6) {
-            return
-        }
-        addJointToList(jointList);
-        jointsNow++;
+        addNextJoint();
         draw();
     });
 
     removeJointButton.addEventListener("click", () => {
-        if (jointsNow == 0) {
-            return
-        }
-        jointsNow--;
-        jointTypes.length = jointsNow;
-        jointList.lastElementChild?.remove();
-        const emptyJointListElementHTML = `
-            <div class="joint" style="display: flex; align-items: center; justify-content: center; height: 50px;" id="emptyJointListElement">
-                <p style="font-size: 12px; opacity: 0.5;">No joints here yet. Press "Add joint" to start the magic.</p>
-            </div>
-        `
-        if (jointsNow == 0) {
-            jointList.insertAdjacentHTML("beforeend", emptyJointListElementHTML)
-        }
-
-
-        document.getElementById("jointAnalysisSelect").lastElementChild?.remove();
+        removeLastJoint();
         draw();
     });
+
+    document.getElementById("showTrace").addEventListener("change", event => {
+        traceOn = event.target.checked;
+        tracePoints = [];
+        draw();
+    });
+
+    document.getElementById("startChallenge").addEventListener("click", startNextChallenge);
+    document.getElementById("stopChallenge").addEventListener("click", stopChallenge);
 
     // Either analysis dropdown changing just redraws, draw() refreshes the analysis box too
     ["jointAnalysisSelect", "analysisTypeSelect"].forEach(id => document.getElementById(id)?.addEventListener("change", draw));
     document.addEventListener('click', e => e.target.closest('.sectionTitle')?.parentElement.classList.toggle('collapsed'));
 
-
+    restoreArm();
 });
+
+
+
+
+function restoreArm() {
+    loadSavedArm();
+    tracePoints = [];
+    draw();
+}
+
+
+
+
+function addNextJoint() {
+    if (jointsNow == 6) {
+        return
+    }
+
+    addJointToList(document.getElementById("jointList"));
+    jointsNow++;
+    tracePoints = []; // the end effector jumps, so the old trace doesn't connect anymore
+}
+
+function removeLastJoint() {
+    if (jointsNow == 0) {
+        return
+    }
+
+    const jointList = document.getElementById("jointList");
+    jointsNow--;
+    jointTypes.length = jointsNow;
+    tracePoints = [];
+    jointList.lastElementChild?.remove();
+
+    const emptyJointListElementHTML = `
+        <div class="joint" style="display: flex; align-items: center; justify-content: center; height: 50px;" id="emptyJointListElement">
+            <p style="font-size: 12px; opacity: 0.5;">No joints here yet. Press "Add joint" to start the magic.</p>
+        </div>
+    `
+    if (jointsNow == 0) {
+        jointList.insertAdjacentHTML("beforeend", emptyJointListElementHTML)
+    }
+
+    document.getElementById("jointAnalysisSelect").lastElementChild?.remove();
+}
+
+
+
+
+// Rounded to the slider step so the slider, the box and the drawing always agree
+function setJointTheta(jointIndex, degrees) {
+    const rounded = Math.round(degrees / THETA_STEP) * THETA_STEP + 0; // + 0 turns -0 into 0
+    setJointInput(`JointTheta${jointIndex}`, rounded);
+}
 
 
 
@@ -232,3 +294,175 @@ function getData() {
 
 
 
+// Dragging the end effector: you pick the position and the angles get found, which is exactly what IK is
+// uses damped least squares from solvers2d.js since it's the calmest one
+function getEndEffector() {
+    return getJointFrames().at(-1) ?? { x: 0, y: 0 };
+}
+
+function canGrabAt(screenX, screenY) {
+    return jointsNow > 0 && getPointerDistance(screenX, screenY, getEndEffector()) < END_GRAB_RADIUS_PX * Math.max(1, zoom);
+}
+
+function grabAt(screenX, screenY) {
+    draggingEnd = canGrabAt(screenX, screenY);
+    return draggingEnd;
+}
+
+function dropGrabbed() {
+    draggingEnd = false;
+    draw();
+}
+
+function dragTo(screenX, screenY) {
+    draggedIntoPlace = true;
+
+    const pointer = screenToWorld(screenX, screenY);
+    const joints = getJointFrames().map(frame => ({
+        theta: toRadians(frame.theta),
+        length: frame.length,
+        min: -Math.PI,
+        max: Math.PI,
+        canMove: !frame.prismatic
+    }));
+
+    runSolver("dls", joints, { x: pointer.x, y: pointer.y, phi: null }, DEFAULT_SOLVER_SETTINGS, 30);
+
+
+    // Absolute mode wants every angle measured from the ground instead of the last link
+    let phi = 0;
+    joints.forEach((joint, i) => {
+        phi += joint.theta;
+        if (!joint.canMove) {
+            return
+        }
+
+        if (relative) {
+            setJointTheta(i, toDegrees(wrapAngle(joint.theta)));
+        } else {
+            setJointTheta(i, toDegrees(wrapAngle(phi)));
+        }
+    });
+
+    draw();
+}
+
+
+
+
+// Canvas drawing that only FK has, draw() in shared2d.js calls these
+function drawFKUnderlay() {
+    if (traceOn && tracePoints.length > 1) {
+        drawPath(tracePoints, "rgba(50, 120, 230, 0.7)", 2);
+    }
+}
+
+function drawFKOverlay() {
+    if (challengeIndex >= 0) {
+        const goal = fkChallenges[challengeIndex];
+        const { x, y } = worldToScreen(goal);
+
+        // The ring is the actual distance that counts
+        c.beginPath();
+        c.arc(x, y, Math.max(8, CHALLENGE_DISTANCE * 100 * zoom), 0, Math.PI * 2);
+        c.lineWidth = 3;
+        c.strokeStyle = challengeSolved ? "rgb(30, 160, 45)" : jointColorsInOrder[0];
+        c.stroke();
+        drawDot(goal, 3, "rgb(17, 17, 17)");
+    }
+
+    if (draggingEnd) {
+        drawCanvasText("you pick x, y → the angles get found. That's IK!", getEndEffector(), 0, -70 * zoom - 10);
+    }
+}
+
+
+
+
+function updateFKPanels() {
+    const end = getEndEffector();
+
+    if (traceOn && jointsNow > 0) {
+        const last = tracePoints.at(-1);
+
+        if (!last || Math.hypot(end.x - last.x, end.y - last.y) > 0.01) {
+            tracePoints.push({ x: end.x, y: end.y });
+        }
+        if (tracePoints.length > MAX_TRACE_POINTS) {
+            tracePoints.shift();
+        }
+    }
+
+    checkChallenge();
+}
+
+
+
+
+// Challenges
+function startNextChallenge() {
+    if (challengeIndex == -1 || challengeIndex == fkChallenges.length - 1) {
+        // Everyone starts with the same 2 link arm, otherwise the elbow one doesn't make sense
+        challengeIndex = 0;
+        firstElbowSide = 0;
+        relativeToggle(true);
+        buildArm([{ length: 2, theta: 60 }, { length: 2, theta: 30 }]);
+    } else {
+        challengeIndex++;
+    }
+
+    challengeSolved = false;
+    draggedIntoPlace = false;
+    draw();
+}
+
+function stopChallenge() {
+    challengeIndex = -1;
+    draw();
+}
+
+function checkChallenge() {
+    const text = document.getElementById("challengeText");
+    const startButton = document.getElementById("startChallenge");
+    const stopButton = document.getElementById("stopChallenge");
+
+    if (challengeIndex == -1) {
+        text.textContent = "Move the end effector to a point using only the angles. It's harder than it sounds.";
+        startButton.textContent = "Start (sets up a 2-link arm)";
+        startButton.disabled = false;
+        stopButton.style.display = "none";
+        return
+    }
+
+
+    const goal = fkChallenges[challengeIndex];
+    const end = getEndEffector();
+    const distance = Math.hypot(end.x - goal.x, end.y - goal.y);
+    const elbowSide = Math.sign(Math.sin(toRadians(getJointFrames()[1]?.theta ?? 0)));
+    const wrongElbow = goal.otherElbow && elbowSide == firstElbowSide;
+
+    // Dragging the end effector would be cheating, that's IK doing it for you
+    if (!challengeSolved && !draggedIntoPlace && jointsNow > 0 && distance < CHALLENGE_DISTANCE && !wrongElbow) {
+        challengeSolved = true;
+        if (challengeIndex == 0) {
+            firstElbowSide = elbowSide;
+        }
+    }
+
+
+    stopButton.style.display = "";
+    startButton.disabled = !challengeSolved;
+    startButton.textContent = challengeIndex == fkChallenges.length - 1 ? "Play again" : "Next";
+
+    if (challengeSolved && challengeIndex == fkChallenges.length - 1) {
+        text.innerHTML = `✓ All done! Same point, two different sets of angles. Now <a href="ik2d.html">let IK find them for you →</a>`;
+    } else if (challengeSolved) {
+        text.textContent = `✓ Got it, ${distance.toFixed(3)} away.`;
+    } else if (draggedIntoPlace) {
+        text.textContent = "Dragging doesn't count here, use the angles!";
+    } else if (wrongElbow && distance < CHALLENGE_DISTANCE) {
+        text.textContent = "That's the same elbow as before, try bending joint 2 the other way.";
+    } else {
+        text.textContent = `${challengeIndex + 1}/${fkChallenges.length}: ${goal.text}. Distance left: ${distance.toFixed(2)} (needs ${CHALLENGE_DISTANCE})`;
+    }
+}

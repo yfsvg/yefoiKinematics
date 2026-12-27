@@ -10,8 +10,11 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Source+Code+Pro:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="style.css">
+    <script src="js/math.js"></script>
+    <script src="js/solvers2d.js"></script>
     <script src="js/fk2d.js"></script>
-    <script type="" src="js/shared2d.js"></script>
+    <script src="js/shared2d.js"></script>
+    <script src="js/ui.js"></script>
 </head>
 <body>
 
@@ -33,6 +36,14 @@
     <div id="iconTopArea">
         <img src="assets/logo.svg" id="icon">
         <p>yefoiKinematics</p>
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox">
+        <h2 class="sectionTitle">What is this?</h2>
+        <p class="introText"><b>Forward kinematics:</b> you know every joint's angle, where does the arm end up? Add a joint, drag the sliders and watch the end effector. There's always exactly one answer, and the right panel shows the math for it.</p>
+        <p class="smallLabel">Words to know: <span class="term" data-term="endEffector">end effector</span> · <span class="term" data-term="dof">DOF</span> · <span class="term" data-term="jointSpace">joint space</span> · <span class="term" data-term="taskSpace">task space</span> · <span class="term" data-term="workspace">workspace</span></p>
     </div>
 
     <div class="bigDivider"></div>
@@ -94,6 +105,23 @@
 
         </div>
 
+        <label class="checkRow"><input type="checkbox" id="showTrace"> Trace the end effector</label>
+        <p class="smallLabel" style="margin-top: 8px;">You can also drag the end effector itself, then the angles get found for you.</p>
+
+    </div>
+
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">Challenge</h2>
+
+        <!-- Filled by checkChallenge() in fk2d.js -->
+        <p class="introText" id="challengeText"></p>
+        <div class="buttonRow">
+            <button id="startChallenge">Start</button>
+            <button id="stopChallenge">Stop</button>
+        </div>
     </div>
 
 
@@ -154,6 +182,12 @@
             <div class="readoutBox"><p>φ:</p><p class="readoutValue" id="endEffectorPhi">0.0°</p></div>
 
         </div>
+
+        <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Show angles in</p>
+        <div class="splitOptionsElement">
+            <button class="chosen" id="degreesOption" onclick="radiansToggle(false)">Degrees</button>
+            <button id="radiansOption" onclick="radiansToggle(true)">Radians</button>
+        </div>
     </div>
 
     <div class="bigDivider"></div>
@@ -208,7 +242,7 @@
 
     <div class="bigDivider"></div>
 
-    <div class="uiBox" style="display: flex; gap: 8px;">
+    <div class="uiBox" style="display: flex; gap: 8px; margin-bottom: 16px;">
         <h2 class="sectionTitle">In-Depth Joint Analysis</h2>
 
         <div class="analysisSelectRow">
@@ -231,6 +265,16 @@
 
     </div>
 
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">Common Mistakes</h2>
+
+        <div class="callout"><b>Degrees vs radians:</b> Math.cos(90) isn't 0. Code wants radians, so multiply degrees by π/180 first. If your arm lands somewhere random, check this one first.</div>
+        <div class="callout"><b>Relative vs absolute:</b> θ is measured from the last link, φ from the ground. cos and sin need φ, so add up every θ before it.</div>
+        <div class="callout"><b>atan vs atan2:</b> atan(y/x) loses the signs, so the left half of the plane comes out flipped. Always use atan2(y, x), with y first.</div>
+    </div>
 
 </div>
 

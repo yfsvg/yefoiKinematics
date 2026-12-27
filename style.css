@@ -107,7 +107,6 @@ select:focus {
 .analysisMatrix {
     display: grid;
     align-self: flex-start;
-    grid-template-columns: repeat(3, auto);
     gap: 4px 14px;
     padding: 4px 8px;
     text-align: right;
@@ -117,6 +116,20 @@ select:focus {
 }
 .analysisMatrix span {
     font-family: "Source Code Pro", monospace;
+}
+
+.analysisMatrixRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    overflow-x: auto;
+}
+.copyLatexButton {
+    flex-shrink: 0;
+    height: 22px;
+    padding: 0px 8px;
+    font-size: 11px;
+    color: var(--mutedText);
 }
 
 .analysisEquation {
@@ -154,6 +167,11 @@ sub {
         linear-gradient(180deg, rgba(0, 0, 0, 0.16) 1px, transparent 1px),
         linear-gradient(90deg, rgba(0, 0, 0, 0.08) 1px, transparent 1px),
         linear-gradient(180deg, rgba(0, 0, 0, 0.08) 1px, transparent 1px);
+}
+
+/* hovering something that can be dragged or clicked, set by the pointermove listener in shared2d.js */
+.viewport.overTarget {
+    cursor: pointer;
 }
 
 .viewport.dragging {
@@ -786,6 +804,81 @@ button:disabled {
 }
 
 
+.solverSettings {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 16px;
+    font-size: 13px;
+}
+
+#singularityChip {
+    margin-top: 8px;
+    padding: 7px 10px;
+    border: 1px solid rgba(210, 150, 0, 0.5);
+    border-radius: 2px;
+    background-color: rgba(210, 150, 0, 0.12);
+    font-size: 13px;
+}
+
+#errorChartBox {
+    margin-top: 12px;
+}
+#errorChart {
+    display: block;
+    width: 100%;
+    height: 130px;
+    margin-top: 6px;
+    background-color: white;
+    border: 1px solid var(--border);
+    cursor: crosshair;
+}
+
+#configSpace {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    margin-bottom: 8px;
+}
+
+.lineKey {
+    display: inline-block;
+    width: 14px;
+    height: 2px;
+    margin-right: 5px;
+    vertical-align: middle;
+}
+
+#raceTable {
+    width: 100%;
+    margin-top: 12px;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+#raceTable th,
+#raceTable td {
+    padding: 6px 2px;
+    border-bottom: 1px solid var(--border);
+    text-align: right;
+    font-weight: 400;
+    color: var(--mutedText);
+    font-variant-numeric: tabular-nums;
+}
+#raceTable .tableStart {
+    text-align: left;
+}
+
+.challenge {
+    display: flex;
+    gap: 10px;
+    padding: 7px 0px;
+    font-size: 13px;
+}
+.challenge.done {
+    color: rgb(20, 120, 35);
+}
+
+
 #extrasArea {
     position: absolute;
     width: 40px;
@@ -813,11 +906,160 @@ button:disabled {
 }
 
 #zoomIn {
-    background-image: url(/assets/zoomIn.svg);
+    background-image: url(assets/zoomIn.svg);
 }
 #zoomOut {
-    background-image: url(/assets/zoomOut.svg);
+    background-image: url(assets/zoomout.svg);
 }
 #zoomHome {
-    background-image: url(/assets/home.svg);
+    background-image: url(assets/home.svg);
+}
+
+
+
+
+
+/* Teaching: intro, word explanations, callouts */
+
+.introText + .smallLabel {
+    margin-bottom: 16px;
+    line-height: 1.5;
+}
+.introText {
+    margin-bottom: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+.introText a {
+    color: inherit;
+}
+
+.term {
+    border-bottom: 1px dotted var(--mutedText);
+    cursor: help;
+}
+.term:focus-visible {
+    outline: 2px solid var(--focus);
+}
+
+#tooltip {
+    display: none;
+    position: fixed;
+    max-width: 280px;
+    padding: 8px 11px;
+    border-radius: 2px;
+    background-color: var(--text);
+    color: white;
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-line; /* the chart one has a line per solver */
+    pointer-events: none;
+    z-index: 10;
+}
+
+.callout {
+    margin-top: 8px;
+    padding: 9px 11px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background-color: var(--surface);
+    font-size: 12px;
+    line-height: 1.5;
+}
+#quizBox .objectsBoxInfo {
+    margin-bottom: 7px;
+}
+
+.checkRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    font-size: 13px;
+    color: var(--mutedText);
+}
+.checkRow input {
+    accent-color: var(--text);
+}
+
+/* .dot is made for flex rows, this one sits inside a line of text */
+.smallDot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin: 0px 5px 0px 0px;
+}
+
+#pseudocode {
+    margin-top: 8px;
+    font-size: 13px;
+}
+#pseudocode summary {
+    cursor: pointer;
+    color: var(--mutedText);
+}
+#pseudocodeText {
+    margin-top: 6px;
+    padding: 9px 11px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    font-family: "Source Code Pro", monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    overflow-x: auto;
+    user-select: text;
+}
+
+
+
+
+
+/* Landing page */
+
+.landing {
+    height: 100vh;
+    overflow-y: auto;
+    padding: 64px 24px;
+    background-color: var(--panel);
+}
+.landingContent {
+    max-width: 640px;
+    margin: 0px auto;
+}
+.landingContent h1 {
+    font-size: 32px;
+    font-weight: 500;
+}
+.landingContent > p {
+    margin-top: 12px;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--mutedText);
+}
+.lesson {
+    display: block;
+    margin-top: 16px;
+    padding: 18px 20px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background-color: var(--surface);
+    color: inherit;
+    text-decoration: none;
+}
+a.lesson:hover {
+    border-color: var(--text);
+}
+.lesson h2 {
+    font-size: 18px;
+    font-weight: 500;
+}
+.lesson p,
+.lesson li {
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--mutedText);
+}
+.lesson ul {
+    padding-left: 18px;
 }

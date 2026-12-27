@@ -1,29 +1,30 @@
 // We will approach IK as, we convert IK results into FK joint data, then pass it in the same way.
 // solver writes each solved angle into numberInputJointTheta{i}, then draw()s in shared2d.js draws
 
+// The solvers themselves are in solvers2d.js, everything drawn on top of the robot + the analysis panels are in ikviews2d.js
+
 
 
 
 // Getting data and params must come from this file, since the parameters are going to be unique.
-// global IK state prep for the future
 let lockedJoints = [];
+let exactThetas = []; // solved angles in degrees without rounding, the boxes only show 1 decimal
 let orientationOn = false, elbowUp = true; // same idea as relative/bounded in shared2d.js
-let runMode = "live"; // "live", "step" or "ease"
+let runMode = "live"; // "live", "step" or "easing"
+
 let reachableStatus = "";
-let outerRadius;
-let innerRadius;
+let outerRadius = 0;
+let innerRadius = 0;
+let canReachTarget = false;
+
+let lastRun = null; // what the last solve did: { key, problem, method, history, errors, iterations }
+let easeFrame = null; // requestAnimationFrame id while the arm is easing
+let grabbedThing = ""; // "target" or "ghost" while the pointer is down on one
 
 
-// IK solver settings
-const maxIterations = 100;
-const tolerance = 0.001;
-const damping = 0.5; // for damped least squares
-
-
-// New things to add
-
- 
-
+const TARGET_GRAB_RADIUS_PX = 14; // how close (in screen pixels) the pointer has to be to grab the target, a bit bigger than the dot so it's easy to hit
+const RESET_BEND_DEGREES = 10; // reset bends every joint a little, a fully straight arm is a singularity and the jacobian solvers get stuck
+const EASE_TIME_MS = 700;
 
 
 
@@ -33,7 +34,7 @@ function addJointToList(jointListContainer, isGripper) {
         document.getElementById("emptyJointListElement").remove();
     }
 
-    
+
     // theta is read only because ik solves for it
     const jointIndex = jointsNow;
     const jointNumber = jointIndex + 1;
@@ -77,8 +78,8 @@ function addJointToList(jointListContainer, isGripper) {
             <!-- Solved angle: moves by itself, can't be dragged or typed in -->
             <label class="jointParameter" id="solvedThetaParameterForJoint${jointIndex}" style="grid-column: 2;">
                 <span class="jointParameterLabels">θ<sub>${jointNumber}</sub></span>
-                <input type="range" min="-180" max="180" step="1" value="0" id="sliderInputJointTheta${jointIndex}" disabled style="pointer-events: none; opacity: 0.6;">
-                <span class="numberInput thetaInput"><input type="number" class="num" value="0" step="1" id="numberInputJointTheta${jointIndex}" readonly tabindex="-1" style="background-color: var(--hover); pointer-events: none;"><span class="unit" aria-hidden="true">°</span></span>
+                <input type="range" min="-180" max="180" step="0.1" value="0" id="sliderInputJointTheta${jointIndex}" disabled style="pointer-events: none; opacity: 0.6;">
+                <span class="numberInput thetaInput"><input type="number" class="num" value="0" step="0.1" id="numberInputJointTheta${jointIndex}" readonly tabindex="-1" style="background-color: var(--hover); pointer-events: none;"><span class="unit" aria-hidden="true">°</span></span>
             </label>
         </div>
 
@@ -169,6 +170,7 @@ function toggleJointLock(jointIndex) {
     }
 
     lockButton.setAttribute("aria-pressed", lockedJoints[jointIndex]);
+    updateReachStatus();
 }
 
 
@@ -180,22 +182,81 @@ function toggleJointLock(jointIndex) {
 
 
 
-// Reach status line under the target
-// the arm can reach anything in a ring: outer radius is every link stretched out, inner radius is the hole left when the longest link can't be folded back far enough by the others
-function updateReachStatus() {
-    const lengths = [];
-    for (let i = 0; i < jointsNow; i++) {
-        lengths.push(parseFloat(document.getElementById(`numberInputJointLength${i}`).value) || 0); // an emptied box counts as 0
+// Everything that describes the problem right now, used to tell if a new solve is actually new
+function getTarget() {
+    const phi = parseFloat(document.getElementById("targetPhi").value) || 0;
+
+    return {
+        x: parseFloat(document.getElementById("targetX").value) || 0, // an emptied box counts as 0
+        y: parseFloat(document.getElementById("targetY").value) || 0,
+        phi: orientationOn ? wrapAngle(toRadians(phi)) : null
+    };
+}
+
+function getProblemKey() {
+    // current angles aren't part of the problem, except for locked joints since those can't change
+    const joints = getSolverJoints().map(joint => [joint.length, joint.min, joint.max, joint.canMove, joint.canMove || joint.theta]);
+    return JSON.stringify([getTarget(), joints]);
+}
+
+
+
+
+// Solver settings, read by id every time like FK does with its joints
+function getSolverSettings() {
+    function read(id, fallback, min, max) {
+        const value = parseFloat(document.getElementById(id).value);
+        return isNaN(value) ? fallback : clamp(value, min, max);
     }
 
+    return {
+        maxIterations: Math.round(read("maxIterations", DEFAULT_SOLVER_SETTINGS.maxIterations, 1, 1000)),
+        tolerance: read("tolerance", DEFAULT_SOLVER_SETTINGS.tolerance, 0.000001, 1),
+        damping: read("damping", DEFAULT_SOLVER_SETTINGS.damping, 0, 100),
+        stepSize: read("stepSize", DEFAULT_SOLVER_SETTINGS.stepSize, 0.01, 2),
+        elbowUp
+    };
+}
+
+
+
+
+// Runs every time the arm, the target or a setting changes
+// the arm can reach anything in a ring: outer radius is every link stretched out, inner radius is the hole left when the longest link can't be folded back far enough by the others
+function updateReachStatus() {
+    if (buildingArm) {
+        return
+    }
+    cancelEase();
+
+    const lengths = getSolverJoints().map(joint => joint.length);
     outerRadius = lengths.reduce((total, length) => total + length, 0); // Reaching out
     innerRadius = Math.max(0, 2 * Math.max(0, ...lengths) - outerRadius); // Reaching in
 
-    // target from base dist
-    const targetX = parseFloat(document.getElementById("targetX").value) || 0;
-    const targetY = parseFloat(document.getElementById("targetY").value) || 0;
-    const targetDistance = Math.hypot(targetX, targetY);
 
+    // Live mode solves every time something changes
+    // before the status, so a target the arm is already touching never says out of reach
+    if (runMode == "live") {
+        solveIK();
+    }
+
+    quizRevealed = false; // new problem, new guess
+    showReachStatus();
+
+    document.getElementById("fkCheckReadout").textContent = ""; // only true for the pose it was pressed on
+    resetSelfMotion();
+    draw();
+}
+
+
+
+
+// Reach status line under the target
+function showReachStatus() {
+    // target from base dist
+    const target = getTarget();
+    const targetDistance = Math.hypot(target.x, target.y);
+    const alreadyThere = jointsNow > 0 && getErrorSize(getSolverError(getSolverJoints(), target)) < 0.01;
 
 
     // Within 0.05 of either radius counts as the edge, that's where the arm is fully stretched or folded (singularities)
@@ -207,80 +268,91 @@ function updateReachStatus() {
         reachColor = "rgb(215, 45, 45)";
         textgiven = "Add a joint to start";
         reachableStatus = "";
-    } else if (targetDistance > outerRadius || targetDistance < innerRadius) {
+    } else if (!alreadyThere && (targetDistance > outerRadius || targetDistance < innerRadius)) {
         reachColor = "rgb(215, 45, 45)";
         textgiven = "Out of reach";
         reachableStatus = 0;
-    } else if (Math.abs(targetDistance - outerRadius) < 0.05 
+    } else if (Math.abs(targetDistance - outerRadius) < 0.05
                || (innerRadius > 0 && Math.abs(targetDistance - innerRadius) < 0.05)) {
         reachColor = "rgb(210, 150, 0)";
-        textgiven = "Edging";
+        textgiven = "Right on the edge";
+        reachableStatus = 3;
+    } else if (!alreadyThere && !isInsideLimitedArea(target)) {
+        reachColor = "rgb(215, 45, 45)";
+        textgiven = "Blocked by limits";
+        reachableStatus = 0;
+    } else if (!alreadyThere && !isWristReachable(target)) {
+        reachColor = "rgb(210, 150, 0)";
+        textgiven = "Not at that φ";
         reachableStatus = 3;
     }
 
 
+    canReachTarget = jointsNow > 0 && textgiven != "Out of reach" && textgiven != "Blocked by limits" && textgiven != "Not at that φ";
+    if (isAnswerHidden() && jointsNow > 0) {
+        reachColor = "rgb(105, 105, 110)";
+        textgiven = "Reachable? Your guess";
+        reachableStatus = ""; // hides the ring too
+    }
+
     document.getElementById("reachStatus").style.setProperty("--reachColor", reachColor);
     document.getElementById("reachStatusText").textContent = textgiven;
     document.getElementById("reachRange").textContent = `${innerRadius.toFixed(2)} ≤ r ≤ ${outerRadius.toFixed(2)}`;
-
-    // Live mode solves every time something changes
-    if (runMode == "live") {
-        solveIK(maxIterations);
-    }
-    draw();
 }
 
 
 
 
+// With an orientation the wrist (start of the last link) has a fixed spot, so the rest of the arm has to reach that instead
+function isWristReachable(target) {
+    const { arm, goal, last } = splitWrist(getSolverJoints(), target);
+    if (!last) {
+        return true
+    }
+
+    const lengths = arm.map(joint => joint.length);
+    const outer = lengths.reduce((total, length) => total + length, 0);
+    const inner = Math.max(0, 2 * Math.max(...lengths) - outer);
+    const distance = Math.hypot(goal.x, goal.y);
+
+    return distance <= outer + 0.001 && distance >= inner - 0.001;
+}
 
 
 
 
-
-// Analytical only works for 2 links and is one formula, we'll show both of the elbow ways as ghosts i think that'll look cool dynamicly
-// iterative methods all share the numeric settings, damping only means something for damped least squaresƒ
+// Shows only the settings that do something for the chosen solver
+// iterative methods all share the numeric settings, damping only means something for damped least squares
 function updateSolverOptions() {
     const method = document.getElementById("solverMethod").value;
-    const iterative = document.getElementById("iterativeOptions");
-    const stepButton = document.getElementById("stepButton");
 
-    if (method == "analytical") {
-        iterative.style.display = "none";
-        stepButton.disabled = true;
-    } else {
-        iterative.style.display = "";
-        stepButton.disabled = false;
+    function show(id, visible) {
+        document.getElementById(id).style.display = visible ? "" : "none";
     }
 
+    show("analyticalOptions", method == "analytical");
+    show("iterativeOptions", method != "analytical");
+    show("dampingRow", method == "dls");
+    show("stepSizeRow", method == "transpose");
+    document.getElementById("stepButton").disabled = method == "analytical";
 
+    updateMethodNotes(method);
 }
-
-
-
-
-
-
-
 
 
 
 
 window.addEventListener("DOMContentLoaded", () => {
-    // Syncing code, identical details to line ~117 on fk2d.js
-    
     const jointList = document.getElementById("jointList");
-    const addJointButton = document.getElementById("addJoint");
-    const removeJointButton = document.getElementById("removeJoint");
 
-
-
+    // Syncing code, same idea as the one in fk2d.js
     jointList.addEventListener("input", (event) => {
         if (event.target.type !== "range") return;
         const box = event.target.closest(".jointParameter").querySelector("input[type=number]");
         box.value = event.target.value;
-        draw();
+        updateReachStatus();
     });
+
     jointList.addEventListener("change", (event) => {
         const box = event.target;
         if (box.type !== "number") return;
@@ -288,6 +360,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
         if (box.id.startsWith("numberInputJointMinAngle") || box.id.startsWith("numberInputJointMaxAngle")) {
             box.value = Math.min(180, Math.max(-180, box.value)); // an emptied box becomes 0
+            keepLimitsInOrder(box);
         }
         if (box.id.startsWith("numberInputJointLength") && bounded) {
             box.value = Math.min(5, Math.max(0, box.value));
@@ -300,13 +373,8 @@ window.addEventListener("DOMContentLoaded", () => {
         if (slider) {
             slider.value = box.value;
         }
-        draw();
-
+        updateReachStatus();
     });
-
-
-
-
 
 
     jointList.addEventListener("click", (event) => {
@@ -329,113 +397,241 @@ window.addEventListener("DOMContentLoaded", () => {
     });
 
 
-
-
-
-    addJointButton.addEventListener("click", () => {
-        if (jointsNow == 6) {
-            return
-        }
-        addJointToList(jointList);
-        jointsNow++;
+    document.getElementById("addJoint").addEventListener("click", () => {
+        addNextJoint();
         updateReachStatus();
-        draw();
     });
-
-
-    removeJointButton.addEventListener("click", () => {
-        if (jointsNow == 0) {
-            return
-        }
-
-        jointsNow--;
-        jointTypes.length = jointsNow;
-        lockedJoints.length = jointsNow;
-        jointList.lastElementChild?.remove();
-        const emptyJointListElementHTML = `
-            <div class="joint" style="display: flex; align-items: center; justify-content: center; height: 50px;" id="emptyJointListElement">
-                <p style="font-size: 12px; opacity: 0.5;">No joints here yet. Press "Add joint" to start the magic.</p>
-            </div>
-        `
-        if (jointsNow == 0) {
-            jointList.insertAdjacentHTML("beforeend", emptyJointListElementHTML)
-        }
-
-        document.getElementById("jointAnalysisSelect").lastElementChild?.remove();
+    document.getElementById("removeJoint").addEventListener("click", () => {
+        removeLastJoint();
         updateReachStatus();
-        draw();
     });
 
 
 
-    // Anything that changes the lengths or the target can change whether it's reachable
-    document.getElementById("solverMethod").addEventListener("change", updateSolverOptions);
-
-    document.getElementById("solverMethod").addEventListener("change", updateReachStatus);
+    // Solver
+    document.getElementById("solverMethod").addEventListener("change", () => {
+        updateSolverOptions();
+        updateReachStatus();
+    });
+    document.getElementById("iterativeOptions").addEventListener("change", updateReachStatus);
 
     document.getElementById("solveButton").addEventListener("click", () => {
-        solveIK(maxIterations);
+        if (askPrediction()) {
+            return // predict-then-reveal solves after the answer
+        }
+        solveIK();
         draw();
     });
-
     document.getElementById("stepButton").addEventListener("click", () => {
+        cancelEase();
         solveIK(1);
         draw();
     });
-
     document.getElementById("resetButton").addEventListener("click", resetIK);
+    document.getElementById("raceButton").addEventListener("click", raceSolvers);
+    document.getElementById("showTrail").addEventListener("change", draw);
+    document.getElementById("showReachable").addEventListener("change", draw);
 
 
-    document.getElementById("targetX").addEventListener("input", updateReachStatus);
-    document.getElementById("targetY").addEventListener("input", updateReachStatus);
 
-    jointList.addEventListener("input", updateReachStatus);
-    jointList.addEventListener("change", updateReachStatus);
+    // Anything that changes the target can change whether it's reachable
+    ["targetX", "targetY", "targetPhi"].forEach(id => document.getElementById(id).addEventListener("input", updateReachStatus));
+
+    document.getElementById("presetSelect").addEventListener("change", event => applyPreset(event.target.value));
+    document.getElementById("selfMotionSlider").addEventListener("input", moveSelfMotion);
+    document.getElementById("checkWithFK").addEventListener("click", checkWithFK);
+    document.getElementById("quizToggle").addEventListener("change", updateQuizMode);
 
 
     ["jointAnalysisSelect", "analysisTypeSelect"].forEach(id => document.getElementById(id)?.addEventListener("change", draw));
     // Collapsability
     document.addEventListener('click', e => e.target.closest('.sectionTitle')?.parentElement.classList.toggle('collapsed'));
-    updateSolverOptions();
-    updateReachStatus();
 
+    updateSolverOptions();
+    restoreArm();
 });
 
 
 
 
+// The arm comes from wherever it was last (usually FK), so start with the target on its end effector
+// otherwise live mode would move it away before you even see it
+function restoreArm() {
+    loadSavedArm();
+
+    if (jointsNow > 0) {
+        const end = getJointFrames().at(-1);
+        document.getElementById("targetX").value = formatNumber(end.x);
+        document.getElementById("targetY").value = formatNumber(end.y);
+    }
+
+    updateReachStatus();
+}
 
 
+
+
+function addNextJoint() {
+    if (jointsNow == 6) {
+        return
+    }
+
+    addJointToList(document.getElementById("jointList"));
+    exactThetas[jointsNow] = 0;
+    jointsNow++;
+}
+
+function removeLastJoint() {
+    if (jointsNow == 0) {
+        return
+    }
+
+    const jointList = document.getElementById("jointList");
+    jointsNow--;
+    jointTypes.length = jointsNow;
+    lockedJoints.length = jointsNow;
+    exactThetas.length = jointsNow;
+    jointList.lastElementChild?.remove();
+
+    const emptyJointListElementHTML = `
+        <div class="joint" style="display: flex; align-items: center; justify-content: center; height: 50px;" id="emptyJointListElement">
+            <p style="font-size: 12px; opacity: 0.5;">No joints here yet. Press "Add joint" to start the magic.</p>
+        </div>
+    `
+    if (jointsNow == 0) {
+        jointList.insertAdjacentHTML("beforeend", emptyJointListElementHTML)
+    }
+
+    document.getElementById("jointAnalysisSelect").lastElementChild?.remove();
+}
+
+
+
+
+// A min above the max would leave the joint nowhere to go, so push the other one along
+function keepLimitsInOrder(box) {
+    const jointIndex = parseInt(box.id.replace(/\D/g, ""));
+    const minBox = document.getElementById(`numberInputJointMinAngle${jointIndex}`);
+    const maxBox = document.getElementById(`numberInputJointMaxAngle${jointIndex}`);
+
+    if (parseFloat(minBox.value) > parseFloat(maxBox.value)) {
+        if (box == minBox) {
+            maxBox.value = minBox.value;
+        } else {
+            minBox.value = maxBox.value;
+        }
+    }
+}
+
+
+
+
+// The boxes and sliders show 1 decimal, exactThetas keeps the rest so the arm really lands on the target
+function setJointTheta(jointIndex, degrees) {
+    exactThetas[jointIndex] = degrees;
+    setJointInput(`JointTheta${jointIndex}`, roundTheta(degrees));
+}
+
+function roundTheta(degrees) {
+    return (Math.round(degrees * 10) / 10 + 0).toFixed(1); // + 0 turns -0 into 0
+}
+
+function getJointTheta(jointIndex) {
+    const shown = parseFloat(document.getElementById(`numberInputJointTheta${jointIndex}`).value) || 0;
+
+    // the ground snap in draw() writes straight into the box, then the exact one is outdated
+    if (parseFloat(roundTheta(exactThetas[jointIndex] ?? 0)) != shown) {
+        return shown
+    }
+    return exactThetas[jointIndex] ?? 0;
+}
 
 
 
 
 function getData() {
-    // Data format: [[Joint angle, joint length] ... ] etc
+    // Data format: [[Joint angle, joint length, limit] ... ] etc
     let allJointsData = [];
 
     for (let i = 0; i < jointsNow; i++) {
         allJointsData.push([
-            document.getElementById(`numberInputJointTheta${i}`).value,
-            document.getElementById(`numberInputJointLength${i}`).value
+            getJointTheta(i),
+            parseFloat(document.getElementById(`numberInputJointLength${i}`).value) || 0,
+            document.getElementById(`numberInputJointLimit${i}`).value
         ])
-        allJointsData[i].push(document.getElementById(`numberInputJointLimit${i}`).value);
     }
 
     return allJointsData;
 }
 
-function getIKReachable() {
-    return reachableStatus;
+
+
+
+// Dragging the target, the pointer events live in shared2d.js with the camera panning
+// the faint ghost arm is the other elbow, clicking it switches to it
+function canGrabAt(screenX, screenY) {
+    return isPointerOnTarget(screenX, screenY) || isPointerOnGhost(screenX, screenY);
+}
+
+function isPointerOnTarget(screenX, screenY) {
+    return getPointerDistance(screenX, screenY, getTarget()) < TARGET_GRAB_RADIUS_PX;
+}
+
+function isPointerOnGhost(screenX, screenY) {
+    const ghost = getOtherElbow();
+    if (!ghost) {
+        return false
+    }
+
+    const pointer = screenToWorld(screenX, screenY);
+    const points = getSolverPoints(ghost);
+    return points.slice(1).some((point, i) => getDistanceToSegment(pointer, points[i], point) * 100 * zoom < 10);
+}
+
+function grabAt(screenX, screenY) {
+    grabbedThing = "";
+
+    if (isPointerOnTarget(screenX, screenY)) {
+        grabbedThing = "target";
+    } else if (isPointerOnGhost(screenX, screenY)) {
+        grabbedThing = "ghost";
+        elbowToggle(!elbowUp);
+    }
+
+    return grabbedThing != "";
 }
 
 
 
 
+// Puts the target under the pointer and writes it into the x/y boxes
+// updateReachStatus does the rest, live mode solves in there on every move, then it draws
+function dragTo(screenX, screenY) {
+    if (grabbedThing != "target") {
+        return
+    }
+
+    const pointer = screenToWorld(screenX, screenY);
+    document.getElementById("targetX").value = pointer.x.toFixed(2);
+    document.getElementById("targetY").value = pointer.y.toFixed(2);
+
+    updateReachStatus();
+}
+
+function dropGrabbed() {
+    // Easing waits until you let go, then the arm glides over (unless you're supposed to guess first)
+    if (grabbedThing == "target" && runMode == "easing" && !document.getElementById("quizToggle").checked) {
+        solveIK();
+        draw();
+    }
+    grabbedThing = "";
+}
+
+
+
 
 // Toggling orientation on/off, elbow up/down and the run mode
-// NOTE: these are in the html with onclick, same as relativeToggle / boundedToggle in FK
-
+// these are in the html with onclick, same as relativeToggle / boundedToggle in FK
 function orientationToggle(t) {
     orientationOn = t;
     if (t) {
@@ -447,6 +643,8 @@ function orientationToggle(t) {
         document.getElementById("orientationOnOption").classList.remove("chosen");
         document.getElementById("targetPhiBox").classList.add("disabledOption");
     }
+
+    updateReachStatus();
 }
 
 function elbowToggle(t) {
@@ -458,7 +656,15 @@ function elbowToggle(t) {
         document.getElementById("elbowDownOption").classList.add("chosen");
         document.getElementById("elbowUpOption").classList.remove("chosen");
     }
+
+    // Flips the arm right away in every mode, there's nothing to step through
+    updateReachStatus();
+    if (runMode != "live" && !isAnswerHidden()) {
+        solveIK();
+        draw();
+    }
 }
+
 function runModeSelectAndUnselect(mode) {
     runMode = mode;
     document.getElementById("runModeLiveOption").classList.remove("chosen");
@@ -466,348 +672,450 @@ function runModeSelectAndUnselect(mode) {
     document.getElementById("runModeEasingOption").classList.remove("chosen");
     if (mode == "live") {
         document.getElementById("runModeLiveOption").classList.add("chosen");
+
+        // Live already shows the answer, so there's nothing left to guess
+        document.getElementById("quizToggle").checked = false;
+        updateQuizMode();
     } else if (mode == "step") {
         document.getElementById("runModeStepOption").classList.add("chosen");
     } else {
         document.getElementById("runModeEasingOption").classList.add("chosen");
     }
+
+    updateReachStatus();
 }
-
-
-
-
-
-
-
-
-
 
 
 
 
 // IK SOLVER setup
-// NOTE: maxIterations, tolerance and damping live at the top of this file with the other globals
 function getSolverJoints() {
     // Data shape: [{ theta, length, min, max, canMove } etc... ]
-    const allJointsData = getData();
-    const joints = [];
-
-    for (let i = 0; i < jointsNow; i++) {
+    return getData().map(([theta, length], i) => {
         const prismatic = jointTypes[i] == "prismatic";
 
         // prismatic joints slide instead of rotate, so their angle stays 0 and the solvers can't turn them
-        joints.push({
-            theta: prismatic ? 0 : parseFloat(allJointsData[i][0]) * Math.PI / 180,
-            length: parseFloat(allJointsData[i][1]) || 0,
-            min: parseFloat(document.getElementById(`numberInputJointMinAngle${i}`).value) * Math.PI / 180,
-            max: parseFloat(document.getElementById(`numberInputJointMaxAngle${i}`).value) * Math.PI / 180,
+        return {
+            theta: prismatic ? 0 : toRadians(theta),
+            length: length,
+            min: toRadians(parseFloat(document.getElementById(`numberInputJointMinAngle${i}`).value) || 0),
+            max: toRadians(parseFloat(document.getElementById(`numberInputJointMaxAngle${i}`).value) || 0),
             canMove: !prismatic && !lockedJoints[i]
-        });
-    }
-
-
-    return joints;
-}
-
-
-
-
-// fk points[i] is where joint i pivots, the last point is the end effector
-function getSolverPoints(joints) {
-    // Data format: [{ x, y } ... ], starts at the base
-    const points = [{ x: 0, y: 0 }];
-    let progressiveAngle = 0;
-    joints.forEach((joint, i) => {
-        progressiveAngle += joint.theta;
-        points.push({
-            x: points[i].x + joint.length * Math.cos(progressiveAngle),
-            y: points[i].y + joint.length * Math.sin(progressiveAngle)
-        });
-
+        };
     });
-
-
-
-    return points;
 }
 
 
 
 
-function getSolverError(joints, target) {
-    const end = getSolverPoints(joints).at(-1);
-    return { x: target.x - end.x, y: target.y - end.y };
-}
-function rotateJoint(joint, change) {
-    if (!joint.canMove) {
-        return
-    }
-
-    const theta = joint.theta + change;
-    const wrapped = Math.atan2(Math.sin(theta), Math.cos(theta)); 
-    joint.theta = Math.min(joint.max, Math.max(joint.min, wrapped)); //clamp
-}
-
-
-
-
-// Runs the chosen solver over and over until it's close enough or runs out of tries
-// live mode passes maxIterations, step mode passes 1
+// Runs the chosen solver and moves the arm to the answer
+// live mode and the solve button use max iterations, step mode passes 1
 function solveIK(iterationLimit) {
     if (jointsNow == 0) {
         return
     }
+    cancelEase();
 
     const method = document.getElementById("solverMethod").value;
+    const settings = getSolverSettings();
     const joints = getSolverJoints();
-    const target = {
-        x: parseFloat(document.getElementById("targetX").value) || 0, // an emptied box becomes 0
-        y: parseFloat(document.getElementById("targetY").value) || 0
-    };
-    const readout = document.getElementById("solverReadout"); // the little text under the solver buttons
+    const target = getTarget();
+    const before = joints.map(joint => joint.theta);
 
-    let iterations = 0;
-    let error = getSolverError(joints, target);
-
-    // Analytical isn't iterative, it gets the answer in one go so it skips the loop below
-    if (method == "analytical") {
-        if (jointsNow != 2 || !joints[0].canMove || !joints[1].canMove) {
-            readout.textContent = "Analytical needs exactly 2 unlocked rotational joints";
-            return
-        }
-        solveAnalytical(joints, target);
-        error = getSolverError(joints, target);
+    if (method == "analytical" && !canSolveAnalytical(joints, target)) {
+        lastRun = null;
+        document.getElementById("stepReadout").textContent = "";
+        document.getElementById("solverReadout").textContent = orientationOn
+            ? "Analytical with φ needs exactly 3 unlocked rotational joints"
+            : "Analytical needs exactly 2 unlocked rotational joints";
+        return
     }
 
-    // Keep going until the end effector is within tolerance of the target, or we hit the limit
-    while (method != "analytical" && iterations < iterationLimit && Math.hypot(error.x, error.y) > tolerance) {
-        if (method == "transpose") {
-            solveTranspose(joints, error);
-        } else if (method == "pseudoinverse") {
-            solvePseudoinverse(joints, error);
-        } else if (method == "dls") {
-            solveDampedLeastSquares(joints, error);
-        } else if (method == "ccd") {
-            solveCCD(joints, target);
-        } else {
-            solveFABRIK(joints, target);
-        }
 
-        iterations++;
-        error = getSolverError(joints, target); // the joints moved, so the error changed
+    const result = runSolver(method, joints, target, settings, iterationLimit ?? settings.maxIterations);
+    rememberRun(result, method, settings);
+    updateSolverReadout(joints, target, settings);
+    if (iterationLimit == 1) {
+        updateStepReadout(result);
+    } else {
+        document.getElementById("stepReadout").textContent = "";
     }
+    checkIKChallenges(result, method, joints, target, settings);
 
     // Give the angles to the boxes, then draw() treats it like normal FK
-    joints.forEach((joint, i) => {
-        if (joint.canMove) {
-            const degrees = (joint.theta * 180 / Math.PI).toFixed(2); // back to degrees for the boxes
-            document.getElementById(`numberInputJointTheta${i}`).value = degrees;
-            document.getElementById(`sliderInputJointTheta${i}`).value = degrees;
+    if (runMode == "easing") {
+        easeArm(before, joints.map(joint => joint.theta));
+    } else {
+        applyThetas(joints.map(joint => joint.theta));
+    }
+}
+
+function applyThetas(thetas) {
+    thetas.forEach((theta, i) => {
+        if (jointTypes[i] != "prismatic" && !lockedJoints[i]) {
+            setJointTheta(i, toDegrees(theta)); // back to degrees for the boxes
         }
     });
-    readout.textContent = `Iterations: ${iterations} · Error: ${Math.hypot(error.x, error.y).toFixed(3)}`;
 }
 
 
 
 
-// Puts every unlocked joint back to 0 and clears the readout
-function resetIK() {
-    for (let i = 0; i < jointsNow; i++) {
-        if (!lockedJoints[i]) {
-            document.getElementById(`numberInputJointTheta${i}`).value = 0;
-            document.getElementById(`sliderInputJointTheta${i}`).value = 0;
-        }
+// Keeps the run around for the trail, the chart and the analysis panels
+// solving something that's already solved does nothing, so don't let that wipe the interesting run
+function rememberRun(result, method, settings) {
+    const problem = getProblemKey();
+    const key = JSON.stringify([problem, method, settings]);
+    const sameRun = lastRun?.key == key;
+
+    if (sameRun && result.movement < 1e-9) {
+        return
     }
+
+    if (sameRun && runMode == "step" && method != "analytical") {
+        // Stepping, or pressing solve halfway: add on to what's already there
+        lastRun.history.push(...result.history.slice(1));
+        lastRun.errors.push(...result.errors.slice(1));
+        lastRun.iterations += result.iterations;
+    } else {
+        lastRun = { key, problem, method, history: result.history, errors: result.errors, iterations: result.iterations };
+    }
+
+    // An old race isn't about this target anymore
+    if (raceResults && raceResults.problem != problem) {
+        clearRace();
+    }
+}
+
+
+
+
+function updateSolverReadout(joints, target, settings) {
+    const error = getSolverError(joints, target);
+    const readout = document.getElementById("solverReadout"); // the little text under the solver buttons
+    const parts = [];
+
+    if (lastRun.method == "analytical") {
+        parts.push("Solved in one go");
+    } else {
+        parts.push(`Iterations: ${lastRun.iterations}`);
+    }
+
+    parts.push(`Error: ${Math.hypot(error.x, error.y).toFixed(3)}`);
+    if (orientationOn) {
+        parts.push(`φ error: ${formatAngle(toDegrees(error.phi))}`);
+    }
+    if (getErrorSize(error) > Math.max(settings.tolerance, 0.0005) && runMode != "step") {
+        parts.push("didn't get there");
+    }
+
+
+    // Bounded snaps any link under the ground back up inside draw(), that moves the end off the target the solver found
+    // the solver doesn't know about the ground, so the least we can do is say so
+    const belowGround = getSolverPoints(joints).slice(1).some(point => point.y < -0.001);
+    if (bounded && belowGround) {
+        parts.push("Ground pushed the arm off target");
+    }
+
+    readout.textContent = parts.join(" · ");
+}
+
+
+
+
+// What this one step did: every joint's turn and how much closer it got
+function updateStepReadout(result) {
+    const output = document.getElementById("stepReadout");
+
+    if (result.iterations == 0) {
+        output.textContent = "Already within tolerance, nothing left to step.";
+        return
+    }
+
+    const [before, after] = result.history;
+    const turns = after.map((theta, i) => {
+        const turn = toDegrees(wrapAngle(theta - before[i]));
+        return `<span style="white-space: nowrap;"><span class="dot smallDot" style="background-color: ${jointColorsInOrder[i]};"></span>Δθ<sub>${i + 1}</sub> ${turn > 0 ? "+" : ""}${formatAngle(turn)}</span>`;
+    });
+
+    output.innerHTML = `Error ${result.errors[0].toFixed(3)} → ${result.errors[1].toFixed(3)}<br>${turns.join(" &nbsp;")}`;
+}
+
+
+
+
+// Easing: glide from the old angles to the solved ones instead of jumping
+function easeArm(from, to) {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        applyThetas(to);
+        return
+    }
+
+    const startTime = performance.now();
+
+    function nextFrame(now) {
+        const progress = clamp((now - startTime) / EASE_TIME_MS, 0, 1);
+        const smooth = progress * progress * (3 - 2 * progress); // slow start, slow end
+
+        applyThetas(from.map((theta, i) => theta + (to[i] - theta) * smooth));
+        easeFrame = progress < 1 ? requestAnimationFrame(nextFrame) : null;
+        draw();
+    }
+
+    easeFrame = requestAnimationFrame(nextFrame);
+}
+
+function cancelEase() {
+    if (easeFrame !== null) {
+        cancelAnimationFrame(easeFrame);
+        easeFrame = null;
+    }
+}
+
+
+
+
+// Puts every unlocked joint back to a slightly bent pose and clears the readout
+// not 0, since straight is the one pose the jacobian can't move out of
+function resetIK() {
+    cancelEase();
+    applyThetas(getResetThetas(getSolverJoints()));
+
+    resetIKReadouts();
+    resetSelfMotion();
+    draw();
+}
+
+function getResetThetas(joints) {
+    return joints.map(joint => {
+        if (!joint.canMove) {
+            return joint.theta
+        }
+        return clamp(toRadians(RESET_BEND_DEGREES), joint.min, joint.max);
+    });
+}
+
+
+
+
+// Presets, every one of them shows something specific
+// Data format: arm is what buildArm() takes, the rest is optional
+const presets = {
+    singular: {
+        arm: [{ length: 2, theta: 0 }, { length: 2, theta: 0 }],
+        target: [2.5, 0], method: "pseudoinverse", mode: "step", analysis: "jacobian",
+        note: "The arm is straight and the target is right along it. No joint can pull the end inwards, so stepping does nothing. Nudge the target up a little and step again."
+    },
+    outOfReach: {
+        arm: [{ length: 2, theta: 40 }, { length: 1, theta: 20 }],
+        target: [3.2, 2], method: "dls", mode: "live",
+        note: "The links add up to 3, the target is further than that. Compare what each solver does when there is no answer."
+    },
+    redundant: {
+        arm: [{ length: 1.5, theta: 80 }, { length: 1.5, theta: -40 }, { length: 1, theta: -40 }, { length: 1, theta: -30 }],
+        target: [2.5, 2], method: "dls", mode: "live",
+        note: "4 joints for 2 numbers (x and y), so there are endless answers. Use the self-motion slider to move through them."
+    },
+    tightLimits: {
+        arm: [{ length: 2, theta: 90, min: 45, max: 135 }, { length: 1.5, theta: -30, min: -60, max: 60 }, { length: 1, theta: -20, min: -45, max: 45 }],
+        target: [2, 3], method: "ccd", mode: "live",
+        note: "Every joint can only turn a little. The shaded area is where the arm can really go, much less than the full ring."
+    },
+    scara: {
+        arm: [{ length: 2.5, theta: 50, min: -130, max: 130 }, { length: 2, theta: -80, min: -145, max: 145 }],
+        target: [3, 1.5], method: "analytical", mode: "live", analysis: "triangle",
+        note: "Like a SCARA pick and place robot seen from above. Those really use the analytical answer since it's instant."
+    },
+    localMinimum: {
+        arm: [{ length: 2, theta: 30, min: 0, max: 100 }, { length: 2, theta: 60, min: -150, max: 150 }],
+        target: [2.6, 0.2], method: "dls", mode: "step",
+        note: "There is an answer, but with the elbow bent the other way. The jacobian solvers only go downhill, so they run into joint 1's limit and stay there. Try CCD after."
+    }
+};
+
+function applyPreset(name) {
+    const preset = presets[name];
+    const note = document.getElementById("presetNote");
+    if (!preset) {
+        note.textContent = "";
+        return
+    }
+
+    // Step first, so nothing solves before the whole preset is in place
+    runModeSelectAndUnselect("step");
+    orientationToggle(false);
+    boundedToggle(false);
+    document.getElementById("solverMethod").value = preset.method;
+    updateSolverOptions();
+
+    buildArm(preset.arm);
+    resetIKReadouts();
+    document.getElementById("targetX").value = preset.target[0].toFixed(2);
+    document.getElementById("targetY").value = preset.target[1].toFixed(2);
+    if (preset.analysis) {
+        document.getElementById("analysisTypeSelect").value = preset.analysis;
+        setRightSidebarOpen(true);
+    }
+
+    note.textContent = preset.note;
+    runModeSelectAndUnselect(preset.mode);
+}
+
+function resetIKReadouts() {
+    lastRun = null;
+    clearRace();
     document.getElementById("solverReadout").textContent = "";
+    document.getElementById("stepReadout").textContent = "";
+}
+
+
+
+
+// Self motion: slides through every pose that has the end effector in the same spot
+// poses that were already visited are remembered, so sliding back goes back the exact same way
+const SELF_MOTION_STEP = 0.02; // radians per slider tick
+let selfMotionPath = null;
+
+function isRedundant() {
+    const movable = getSolverJoints().filter(joint => joint.canMove).length;
+    return movable > (orientationOn ? 3 : 2);
+}
+
+function resetSelfMotion() {
+    selfMotionPath = null;
+    document.getElementById("selfMotionSlider").value = 0;
+}
+
+function moveSelfMotion() {
+    cancelEase();
+    const slider = document.getElementById("selfMotionSlider");
+    const joints = getSolverJoints();
+    if (!isRedundant()) {
+        return
+    }
+
+    if (!selfMotionPath) {
+        // Hold on to where the end is now, not to the target, since it might not be there yet
+        const end = getSolverPoints(joints).at(-1);
+        const firstMovable = joints.findIndex(joint => joint.canMove);
+        selfMotionPath = {
+            goal: { x: end.x, y: end.y, phi: orientationOn ? getSolverPhi(joints) : null },
+            poses: { 0: joints.map(joint => joint.theta) },
+            directions: { 0: joints.map((joint, i) => i == firstMovable ? 1 : 0) }
+        };
+    }
+
+    // Walk from the middle to the slider one tick at a time, only calculating the ticks that are new
+    const wanted = parseInt(slider.value);
+    const side = Math.sign(wanted);
+    const { goal, poses, directions } = selfMotionPath;
+    let tick = 0;
+
+    while (tick != wanted) {
+        const next = tick + side;
+
+        if (!poses[next]) {
+            joints.forEach((joint, i) => joint.theta = poses[tick][i]);
+            const direction = moveInNullSpace(joints, goal, SELF_MOTION_STEP * side, directions[tick]);
+            if (!direction) {
+                break; // a joint limit, can't go further this way
+            }
+            poses[next] = joints.map(joint => joint.theta);
+            directions[next] = direction;
+        }
+        tick = next;
+    }
+
+    slider.value = tick;
+    applyThetas(poses[tick]);
     draw();
 }
 
 
 
 
-// SOLVER 1: Analytical (2-link)
-// The base, elbow and target make a triangle with 3 known sides, so law of cosines gives the elbow angle directly
-function solveAnalytical(joints, target) {
-    const L1 = joints[0].length, L2 = joints[1].length;
+// Runs all 6 solvers on the same target from the same pose (the reset one), nothing on the canvas moves
+let raceResults = null;
 
-    // Law of cosines solved for the elbow angle, the top part is (distance to target)² minus both links squared
-    // Out of reach goes past -1 to 1, clamping it makes the arm stretch (or fold) as close as it can
-    const cosTheta2 = (target.x ** 2 + target.y ** 2 - L1 ** 2 - L2 ** 2) / (2 * L1 * L2);
-    let theta2 = Math.acos(Math.min(1, Math.max(-1, cosTheta2))); //clamp, acos breaks outside -1 to 1
-    if (elbowUp) {
-        theta2 = -theta2; // both signs reach the target, this is the other elbow
+function raceSolvers() {
+    if (jointsNow == 0) {
+        document.getElementById("solverReadout").textContent = "Add a joint first";
+        return
     }
 
-    // Angle to the target, minus how much the bent elbow throws it off
-    const theta1 = Math.atan2(target.y, target.x) - Math.atan2(L2 * Math.sin(theta2), L1 + L2 * Math.cos(theta2));
+    const settings = getSolverSettings();
+    const target = getTarget();
+    const start = getSolverJoints();
+    getResetThetas(start).forEach((theta, i) => start[i].theta = theta);
 
-    // rotateJoint takes a change, not an angle, so subtract where the joint is now
-    rotateJoint(joints[0], theta1 - joints[0].theta);
-    rotateJoint(joints[1], theta2 - joints[1].theta);
-}
-
-
-
-
-// Jacobian transpose
-// The Jacobian has one column per joint: which way the end effector moves if only that joint turns
-function getJacobian(joints) {
-    const points = getSolverPoints(joints);
-    const end = points.at(-1);
-
-    return joints.map((joint, i) => {
-        if (!joint.canMove) {
-            return { x: 0, y: 0 }; // locked
+    raceResults = { problem: getProblemKey(), runs: {} };
+    Object.keys(solverNames).forEach(method => {
+        if (method == "analytical" && !canSolveAnalytical(start, target)) {
+            return
         }
-        return { x: -(end.y - points[i].y), y: end.x - points[i].x };
+        const result = runSolver(method, copyJoints(start), target, settings, settings.maxIterations);
+        result.solved = result.errors.at(-1) <= settings.tolerance + 1e-9;
+        raceResults.runs[method] = result;
     });
+
+    updateRaceTable();
+    checkRaceChallenge();
+    draw();
 }
 
+function clearRace() {
+    raceResults = null;
+    updateRaceTable();
+}
 
+function updateRaceTable() {
+    const table = document.getElementById("raceTable");
+    if (!raceResults) {
+        table.style.display = "none";
+        return
+    }
 
+    const rows = Object.keys(solverNames).map(method => {
+        const run = raceResults.runs[method];
+        const name = `<td class="tableStart"><span class="dot smallDot" style="background-color: ${solverColors[method]};"></span>${solverNames[method]}</td>`;
 
-// J J sub t is always a symmetric 2x2, [[a, b], [b, d]]
-function getJJT(jacobian) {
-    let a = 0, b = 0, d = 0;
-    jacobian.forEach(column => {
-        a += column.x * column.x;
-        b += column.x * column.y;
-        d += column.y * column.y;
+        if (!run) {
+            return `<tr>${name}<td colspan="3">doesn't work for this arm</td></tr>`;
+        }
+        return `
+            <tr>
+                ${name}
+                <td>${method == "analytical" ? "formula" : run.iterations}${run.solved ? "" : " ✗"}</td>
+                <td>${run.errors.at(-1).toFixed(3)}</td>
+                <td>${formatAngle(toDegrees(run.movement), 0)}</td>
+            </tr>
+        `;
     });
-    return { a, b, d };
+
+    table.style.display = "";
+    table.tBodies[0].innerHTML = rows.join("");
 }
 
 
 
 
-// Multiplies J sub t by a vector, which gives how much to turn each joint
-function applyJacobianTranspose(joints, jacobian, x, y) {
-    joints.forEach((joint, i) => rotateJoint(joint, jacobian[i].x * x + jacobian[i].y * y));
-}
-
-
-
-
-// Each joint turns by how much it helps the end move towards the target, scaled by a
-function solveTranspose(joints, error) {
-
-    const jacobian = getJacobian(joints);
-    const { a, b, d } = getJJT(jacobian);
-    const moveX = a * error.x + b * error.y;
-    const moveY = b * error.x + d * error.y;
-    const moveSquared = moveX ** 2 + moveY ** 2;
-    
-    if (moveSquared < 1e-12) {
-        return 
+// Plugs the solved angles into the FK equations, they should land right back on the target
+function checkWithFK() {
+    const output = document.getElementById("fkCheckReadout");
+    if (jointsNow == 0) {
+        output.textContent = "Add a joint first";
+        return
     }
 
-    const alpha = (error.x * moveX + error.y * moveY) / moveSquared;
+    document.getElementById("jointAnalysisSelect").value = jointsNow - 1;
+    document.getElementById("analysisTypeSelect").value = "equations";
+    setRightSidebarOpen(true);
+    draw();
 
-    applyJacobianTranspose(joints, jacobian, alpha * error.x, alpha * error.y);
+    const end = getJointFrames().at(-1);
+    const target = getTarget();
+    const distance = Math.hypot(end.x - target.x, end.y - target.y);
+    const matches = distance < 0.01;
+
+    output.textContent = `FK gives (${formatNumber(end.x)}, ${formatNumber(end.y)}), target is (${formatNumber(target.x)}, ${formatNumber(target.y)}) ${matches ? "✓ they match" : `✗ ${distance.toFixed(2)} apart`}`;
 }
-
-
-
-
-
-
-
-
-// Jacobian pseudoinverse
-function solvePseudoinverse(joints, error) {
-
-    const jacobian = getJacobian(joints);
-    const { a, b, d } = getJJT(jacobian);
-
-
-    const determinant = a * d - b * b;
-
-    if (determinant > 1e-6) {
-        const x = (d * error.x - b * error.y) / determinant;
-        const y = (a * error.y - b * error.x) / determinant;
-        applyJacobianTranspose(joints, jacobian, x, y);
-    } else if (a + d > 1e-6) {
-
-        const x = ((a * error.x + b * error.y) / (a + d)) * ((a * error.x + b * error.y) / (a + d));
-        const y = ((b * error.x + d * error.y) / (a + d)) * ((b * error.x + d * error.y) / (a + d));
-        applyJacobianTranspose(joints, jacobian, x, y);
-
-
-    }
-}
-
-
-
-
-// SOLVER 4: Damped least squares, Δθ = Jᵀ (J Jᵀ + λ²I)⁻¹ e
-// AI
-function solveDampedLeastSquares(joints, error) {
-    const jacobian = getJacobian(joints);
-    let { a, b, d } = getJJT(jacobian);
-
-    a += damping ** 2;
-    d += damping ** 2;
-    const determinant = a * d - b * b;
-
-    const x = (d * error.x - b * error.y) / determinant;
-    const y = (a * error.y - b * error.x) / determinant;
-    applyJacobianTranspose(joints, jacobian, x, y);
-}
-
-
-
-
-
-// CCD
-function solveCCD(joints, target) {
-    for (let i = joints.length - 1; i >= 0; i--) {
-        const points = getSolverPoints(joints); // has to be redone since the last joint just moved everything
-        const pivot = points[i];
-        const end = points.at(-1);
-
-        const endAngle = Math.atan2(end.y - pivot.y, end.x - pivot.x);
-        const targetAngle = Math.atan2(target.y - pivot.y, target.x - pivot.x);
-        rotateJoint(joints[i], targetAngle - endAngle);
-    }
-}
-
-
-
-
-
-
-// FABRIK
-function solveFABRIK(joints, target) {
-    const points = getSolverPoints(joints);
-
-
-    // Puts a point exactly one link length away from another, keeping the direction it was already in
-    function pullPoint(from, to, length) {
-        const direction = Math.atan2(to.y - from.y, to.x - from.x);
-        return { x: from.x + length * Math.cos(direction), y: from.y + length * Math.sin(direction) };
-    }
-
-
-
-    // Backward
-    points[joints.length] = target;
-    for (let i = joints.length - 1; i >= 0; i--) {
-        points[i] = pullPoint(points[i + 1], points[i], joints[i].length);
-    }
-    // Forward
-    points[0] = { x: 0, y: 0 };
-    for (let i = 0; i < joints.length; i++) {
-        points[i + 1] = pullPoint(points[i], points[i + 1], joints[i].length);
-    }
-
-
-    let progressiveAngle = 0;
-    joints.forEach((joint, i) => {
-        const linkAngle = Math.atan2(points[i + 1].y - points[i].y, points[i + 1].x - points[i].x); // world angle of this link
-        rotateJoint(joint, linkAngle - progressiveAngle - joint.theta); 
-        progressiveAngle += joint.theta;
-    });
-}
-
-

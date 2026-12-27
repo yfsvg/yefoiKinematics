@@ -1,0 +1,3 @@
+Dec 21 - Gearing up towards turning this into an extensive, full-use kinematics sim
+
+Fixed some small issues such as clearRect crashing on ik load and draw desyncing after some of the solving. In general, there were a lot of UI design choices I made that didn't really make sense for the specific case of IK solver. For example, analytical options should only show when you're choosing analytical, there is no toggle between up and down. Also some minor things like.

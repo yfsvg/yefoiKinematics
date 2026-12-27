@@ -21,15 +21,24 @@ yefoiKinematics/
 ├── ik3d.html
 ├── style.css
 ├── js/
-│   ├── math.js (Shared math.js file for all vector calculations)
-│   ├── nav.js
-│   ├── fk2d.js
-│   ├── fk3d.js
-│   ├── ik2d.js
-│   └── ik3d.js
+│   ├── math.js (Plain math: angles, matrices, eigenvalues)
+│   ├── solvers2d.js (All 6 IK solvers, used by both pages)
+│   ├── shared2d.js (Canvas, robot drawing, readouts, saving the arm)
+│   ├── fk2d.js (FK page + its challenge)
+│   ├── ik2d.js (IK page: target, solving, presets, race)
+│   ├── ikviews2d.js (IK drawings, analysis panels, charts)
+│   ├── iklearn2d.js (Pseudocode, guessing, IK challenges)
+│   ├── ui.js (Tooltips and copy buttons)
+│   ├── fk3d.js, ik3d.js, shared3d.js (Empty until 3D)
 ├── PLAN.md
 └── README.md
 ```
+
+## What is next
+1. Simulation objects: the box in the sidebar doesn't do anything yet. Obstacles first, then collision with the links, then solvers that avoid them
+2. Trajectories: move the target along a path and plot the joint angles over time
+3. 3D: DH parameters, then quaternions for the orientation. The solvers need 3 position rows and 3 rotation rows in the Jacobian
+4. Solvers that move prismatic joints, right now IK leaves them alone
 
 ## Big stretch ideas
 - Quiz mode to truly strengthen the educational framing

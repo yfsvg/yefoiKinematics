@@ -1,6 +1,3 @@
-<!-- Landing Page -->
-
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,13 +5,50 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>yefoiKinematics</title>
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap" rel="stylesheet">
+
     <link rel="stylesheet" href="style.css">
-    
 </head>
 <body>
-    
 
-    <a href="fk2d.html"></a>
+
+<!-- Landing Page -->
+<main class="landing">
+    <div class="landingContent">
+        <h1>yefoiKinematics</h1>
+        <p>A robot arm you can play with to learn how robots know where their hand is, and how to get it somewhere else. Nothing to install. Go through these in order, the arm you build comes along to the next page.</p>
+
+
+        <a class="lesson" href="fk2d.html">
+            <h2>1. Forward kinematics (2D)</h2>
+            <p>Angles in, position out.</p>
+            <ul>
+                <li>Joints, links, and relative vs absolute angles</li>
+                <li>The transformation matrices and equations behind the pose</li>
+                <li>End with the challenge: reach (2, 1) by hand</li>
+            </ul>
+        </a>
+
+        <a class="lesson" href="ik2d.html">
+            <h2>2. Inverse kinematics (2D)</h2>
+            <p>Position in, angles out. The hard direction.</p>
+            <ul>
+                <li>Start with 2 joints: the analytical triangle and its two elbows</li>
+                <li>Then the Jacobian, and what goes wrong when the arm is straight</li>
+                <li>Then step through and race all 6 solvers</li>
+                <li>Last, the presets for redundancy, joint limits and local minimums</li>
+            </ul>
+        </a>
+
+        <div class="lesson">
+            <h2>3. 3D</h2>
+            <p>Not built yet.</p>
+        </div>
+    </div>
+</main>
+
 
 </body>
 </html>

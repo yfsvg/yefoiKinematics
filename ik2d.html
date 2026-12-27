@@ -10,8 +10,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Source+Code+Pro:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet">
 
     <link rel="stylesheet" href="style.css">
+    <script src="js/math.js"></script>
+    <script src="js/solvers2d.js"></script>
     <script src="js/ik2d.js"></script>
-    <script type="" src="js/shared2d.js"></script>
+    <script src="js/ikviews2d.js"></script>
+    <script src="js/iklearn2d.js"></script>
+    <script src="js/shared2d.js"></script>
+    <script src="js/ui.js"></script>
 </head>
 <body>
 
@@ -33,6 +38,14 @@
     <div id="iconTopArea">
         <img src="assets/logo.svg" id="icon">
         <p>yefoiKinematics</p>
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox">
+        <h2 class="sectionTitle">What is this?</h2>
+        <p class="introText"><b>Inverse kinematics:</b> you know where the end effector has to be, which angles get it there? Drag the red target and the solver finds them. There can be no answer, a few, or endless ones, that's why there are 6 solvers.</p>
+        <p class="smallLabel">Words to know: <span class="term" data-term="endEffector">end effector</span> · <span class="term" data-term="dof">DOF</span> · <span class="term" data-term="jointSpace">joint space</span> · <span class="term" data-term="taskSpace">task space</span> · <span class="term" data-term="workspace">workspace</span> · <span class="term" data-term="singularity">singularity</span> · <span class="term" data-term="jacobian">Jacobian</span> · <span class="term" data-term="redundancy">redundancy</span></p>
     </div>
 
     <div class="bigDivider"></div>
@@ -63,6 +76,18 @@
     <div class="uiBox" style="margin-bottom: 16px;">
         <h2 class="sectionTitle">End-effector target</h2>
 
+        <p class="smallLabel" style="margin-bottom: 8px;">Try an example</p>
+        <select id="presetSelect" style="width: 100%; padding: 6px;">
+            <option value="">Pick a preset...</option>
+            <option value="singular">Singular arm</option>
+            <option value="outOfReach">Out of reach</option>
+            <option value="redundant">Redundant 4-link</option>
+            <option value="tightLimits">Tight limits</option>
+            <option value="scara">SCARA-like 2-link</option>
+            <option value="localMinimum">Local minimum trap</option>
+        </select>
+        <p class="smallLabel" id="presetNote" style="margin-top: 8px; margin-bottom: 16px;"></p>
+
         <p class="smallLabel" style="margin-bottom: 8px;">Position</p>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
             <div class="objectsBoxInfo"><span>x</span><input type="number" class="num" id="targetX" value="2.40" step="0.1"></div>
@@ -90,7 +115,9 @@
             <span id="reachRange" style="margin-left: auto; font-size: 11px; color: var(--fadedText); font-family: 'Source Code Pro', monospace;">0.00 ≤ r ≤ 0.00</span>
         </div>
 
-        <label style="display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--mutedText);"><input type="checkbox" id="showReachable" checked style="accent-color: var(--text);"> Show reachable ring</label>
+        <div id="singularityChip" style="display: none;">Near <span class="term" data-term="singularity">singularity</span></div>
+
+        <label class="checkRow"><input type="checkbox" id="showReachable" checked> Show reachable ring</label>
     </div> 
 
     
@@ -111,12 +138,41 @@
             <option value="ccd">CCD</option>
             <option value="fabrik">FABRIK</option>
         </select>
+        <p class="smallLabel" id="methodNote" style="margin-top: 8px;"></p>
+
+        <details id="pseudocode">
+            <summary>Pseudocode</summary>
+            <pre id="pseudocodeText"></pre>
+        </details>
 
 
-        <!-- There are additional constraints and such in relation to analytical methods which im pretty sure is ALL of them except for analytical, not sure aobut those -->
+        <!-- Elbow only matters for analytical, a 2 link arm can reach the same target bent either way -->
+        <div id="analyticalOptions">
+            <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Elbow</p>
+            <div class="splitOptionsElement">
+                <button class="chosen" id="elbowUpOption" onclick="elbowToggle(true)">Up</button>
+                <button id="elbowDownOption" onclick="elbowToggle(false)">Down</button>
+            </div>
+        </div>
+
+
+        <!-- Every solver except analytical repeats until it's close enough, so they share these. updateSolverOptions() hides the ones that do nothing -->
         <div id="iterativeOptions" style="display: none;">
+            <div class="solverSettings">
+                <div class="objectsBoxInfo"><span>Max iterations</span><input type="number" class="num" id="maxIterations" value="100" min="1" max="1000" step="10"></div>
+                <div class="objectsBoxInfo"><span>Tolerance</span><input type="number" class="num" id="tolerance" value="0.001" min="0" step="0.001"></div>
+                <div class="objectsBoxInfo" id="dampingRow"><span>Damping λ</span><input type="number" class="num" id="damping" value="0.5" min="0" step="0.1"></div>
+                <div class="objectsBoxInfo" id="stepSizeRow" title="1 is the best step the solver can work out itself, less is more careful"><span>Step size (× best)</span><input type="number" class="num" id="stepSize" value="1" min="0.01" max="2" step="0.1"></div>
+            </div>
         </div>
         <p class="smallLabel" id="solverReadout" style="margin-top: 8px;"></p>
+        <p class="smallLabel" id="stepReadout" style="margin-top: 4px;"></p>
+
+        <!-- Hover it for the exact numbers, drawn by drawErrorChart() in ikviews2d.js -->
+        <div id="errorChartBox" style="display: none;">
+            <p class="smallLabel">Error after every iteration (dashed = tolerance)</p>
+            <canvas id="errorChart"></canvas>
+        </div>
 
         <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Run mode</p>
         <div class="splitOptionsElement">
@@ -135,8 +191,64 @@
             <button id="resetButton">Reset</button>
         </div>
 
+        <label class="checkRow"><input type="checkbox" id="showTrail" checked> Show the trail of every iteration</label>
+        <label class="checkRow"><input type="checkbox" id="quizToggle"> Let me guess before it solves</label>
+
+        <!-- Predict, then reveal. Pops up after pressing Solve -->
+        <div id="quizBox" class="callout" style="display: none;">
+            <div class="objectsBoxInfo"><span>Is it reachable?</span>
+                <select id="quizReach">
+                    <option value="yes">Yes</option>
+                    <option value="no">No</option>
+                </select>
+            </div>
+            <div class="objectsBoxInfo"><span>Which way will joint 1 turn?</span>
+                <select id="quizTurn">
+                    <option value="counterclockwise">↺ Counterclockwise</option>
+                    <option value="clockwise">↻ Clockwise</option>
+                    <option value="barely">Barely at all</option>
+                </select>
+            </div>
+            <button id="quizReveal">Reveal</button>
+        </div>
+        <p class="smallLabel" id="quizResult"></p>
 
 
+        <div class="buttonRow">
+            <button id="raceButton" title="Runs all 6 on this target, starting from the reset pose">Race all 6 solvers</button>
+            <button id="checkWithFK" title="Puts the solved angles into the FK equations">Check with FK</button>
+        </div>
+        <p class="smallLabel" id="fkCheckReadout" style="margin-top: 8px;"></p>
+
+        <table id="raceTable" style="display: none;">
+            <thead>
+                <tr><th></th><th>Iterations</th><th>Final error</th><th>Total turning</th></tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+
+
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">Self-motion</h2>
+
+        <!-- Null space, see moveSelfMotion() in ik2d.js -->
+        <div id="selfMotionRow">
+            <input type="range" id="selfMotionSlider" min="-150" max="150" step="1" value="0" aria-label="Self-motion">
+        </div>
+        <p class="smallLabel" id="selfMotionNote"></p>
+    </div>
+
+
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">Challenges</h2>
+        <div id="challengeList"></div>
     </div>
 
 
@@ -238,6 +350,12 @@
             <div class="readoutBox"><p>φ:</p><p class="readoutValue" id="endEffectorPhi">0.0°</p></div>
 
         </div>
+
+        <p class="smallLabel" style="margin-top: 16px; margin-bottom: 8px;">Show angles in</p>
+        <div class="splitOptionsElement">
+            <button class="chosen" id="degreesOption" onclick="radiansToggle(false)">Degrees</button>
+            <button id="radiansOption" onclick="radiansToggle(true)">Radians</button>
+        </div>
     </div>
 
     <div class="bigDivider"></div>
@@ -292,13 +410,18 @@
 
     <div class="bigDivider"></div>
 
-    <div class="uiBox" style="display: flex; gap: 8px;">
+    <div class="uiBox" style="display: flex; gap: 8px; margin-bottom: 16px;">
         <h2 class="sectionTitle">In-Depth Joint Analysis</h2>
 
         <div class="analysisSelectRow">
             <select name="" id="jointAnalysisSelect"><!--Added in shared 2d js--></select>
             <select id="analysisTypeSelect">
                 <option value="none">None</option> 
+                <option value="triangle">Analytical triangle</option>
+                <option value="jacobian">Jacobian</option>
+                <option value="solverStep">One solver step</option>
+                <option value="equations">Written out FK equations</option>
+                <option value="matrix">2D transformation matrix</option>
             </select>
         </div>
     
@@ -311,6 +434,37 @@
 
     </div>
 
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">Configuration Space</h2>
+        <p class="smallLabel" id="configSpaceNote">Needs exactly 2 rotational joints, so every pose is one point on a flat plot.</p>
+
+        <!-- drawConfigSpace() in ikviews2d.js -->
+        <div id="configSpaceBox" style="display: none;">
+            <p class="smallLabel" style="margin-bottom: 8px;">θ<sub>1</sub> goes right, θ<sub>2</sub> goes up. Every point is a pose.</p>
+            <canvas id="configSpace"></canvas>
+            <p class="smallLabel">
+                <span class="dot smallDot" style="background-color: rgb(17, 17, 17);"></span>arm now &nbsp;
+                <span class="dot smallDot" style="background-color: rgb(215, 45, 45);"></span>the elbows that hit the target (hollow = blocked by a limit)<br>
+                <span class="lineKey" style="background-color: rgb(200, 20, 20);"></span>x is right &nbsp;
+                <span class="lineKey" style="background-color: rgb(0, 130, 40);"></span>y is right &nbsp;
+                <span class="lineKey" style="background-color: rgb(37, 125, 224);"></span>path of the solver<br>
+                Grey is outside the joint limits.
+            </p>
+        </div>
+    </div>
+
+    <div class="bigDivider"></div>
+
+    <div class="uiBox" style="margin-bottom: 16px;">
+        <h2 class="sectionTitle">Common Mistakes</h2>
+
+        <div class="callout"><b>Degrees vs radians:</b> Math.cos(90) isn't 0. Code wants radians, so multiply degrees by π/180 first. If your arm lands somewhere random, check this one first.</div>
+        <div class="callout"><b>Relative vs absolute:</b> θ is measured from the last link, φ from the ground. cos and sin need φ, so add up every θ before it.</div>
+        <div class="callout"><b>atan vs atan2:</b> atan(y/x) loses the signs, so the left half of the plane comes out flipped. Always use atan2(y, x), with y first.</div>
+    </div>
 
 </div>
 

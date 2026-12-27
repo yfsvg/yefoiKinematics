@@ -4,6 +4,7 @@ let fk = true; // false means using ik
 let panX = 0, panY = 0, zoom = 1; // viewport offset + zoom, global so the canvas code can use them
 
 let relative = true, bounded = false;
+let useRadians = false; // only changes how angles are shown, the inputs stay in degrees
 
 let jointTypes = []; // "rotational" or "prismatic" for each joint, same order as the joint list
 
@@ -57,6 +58,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const gridSizes = [200, 200, 40, 40];
 
     let dragging = false;
+    let draggingObject = false; // true while something on the canvas is being dragged instead of the camera
     let lastPointerX = 0;
     let lastPointerY = 0;
 
@@ -64,7 +66,7 @@ window.addEventListener("DOMContentLoaded", () => {
     groundLine.style.bottom = "auto"
 
     // The left bar is solid, so start with the robot centered in the space next to it
-    panX = document.querySelector(".sidebar").offsetWidth / 2;
+    panX = getCenteredPanX();
 
     if (document.getElementById("fkChoice").classList.contains("chosen")) {
         fk = true;
@@ -103,7 +105,15 @@ window.addEventListener("DOMContentLoaded", () => {
         if (e.button != 0) {
             return
         }
-        dragging = true;
+
+        // Pressing on the target (IK) or the end effector (FK) grabs that, anywhere else pans like normal
+        // grabAt, dragTo, dropGrabbed and canGrabAt are in fk2d.js / ik2d.js since each page has its own things to grab
+        if (grabAt(e.clientX, e.clientY)) {
+            draggingObject = true;
+        } else {
+            dragging = true;
+        }
+
         lastPointerX = e.clientX;
         lastPointerY = e.clientY;
         viewport.setPointerCapture(e.pointerId);
@@ -114,7 +124,18 @@ window.addEventListener("DOMContentLoaded", () => {
     
 
     viewport.addEventListener("pointermove", e => {
+        if (draggingObject) {
+            dragTo(e.clientX, e.clientY);
+            return
+        }
+
+        // Not dragging anything, so just show a pointer when hovering something that can be grabbed
         if (!dragging) {
+            if (canGrabAt(e.clientX, e.clientY)) {
+                viewport.classList.add("overTarget");
+            } else {
+                viewport.classList.remove("overTarget");
+            }
             return
         }
         panX += e.clientX - lastPointerX;
@@ -129,7 +150,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
 
     ["pointerup", "pointercancel"].forEach(eventName => viewport.addEventListener(eventName, () => {
+        if (draggingObject) {
+            dropGrabbed();
+        }
         dragging = false;
+        draggingObject = false;
         viewport.classList.remove("dragging");
     }));
     window.addEventListener("resize", updateViewArea);
@@ -147,7 +172,7 @@ window.addEventListener("DOMContentLoaded", () => {
         draw();
     })
     document.getElementById("zoomHome").addEventListener("click", () => {
-        panX = 0;
+        panX = getCenteredPanX();
         panY = 0;
         zoom = 1;
         updateViewArea() 
@@ -160,7 +185,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
 
 // Toggling on and off the relative and absolute bounded/unbounded
-// NOTE: + bounded these are both in html rather than 
+// these get called from onclick in the html
 
 function relativeToggle(t) {
     relative = t;
@@ -183,6 +208,27 @@ function boundedToggle(t) {
     } else {
         document.getElementById("boundedNoOption").classList.add("chosen");
         document.getElementById("boundedYesOption").classList.remove("chosen");
+    }
+
+    // The ground changes what IK can reach
+    if (!fk) {
+        updateReachStatus();
+    }
+    draw();
+}
+
+
+
+
+// Degrees or radians for every angle that's shown
+function radiansToggle(t) {
+    useRadians = t;
+    if (t) {
+        document.getElementById("radiansOption").classList.add("chosen");
+        document.getElementById("degreesOption").classList.remove("chosen");
+    } else {
+        document.getElementById("degreesOption").classList.add("chosen");
+        document.getElementById("radiansOption").classList.remove("chosen");
     }
 
     draw();
@@ -214,9 +260,14 @@ window.addEventListener("DOMContentLoaded", () => {
 
 
 function draw() {
+    // ik2d.js loads first, so its DOMContentLoaded calls draw() before the canvas one above sets c
+    // the canvas one draws again right after, so just skip this early one
+    if (!c) {
+        return
+    }
+
     c.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
-    const originX = canvas.clientWidth / 2 + panX;
-    const originY = canvas.clientHeight / 2 + canvas.clientHeight * 0.22 * zoom + panY;
+    const { x: originX, y: originY } = getCanvasOrigin();
     // Progressive variables keep track of where the last joint point. 
     let angle = 0, progressiveX = originX, progressiveY = originY;
 
@@ -230,35 +281,14 @@ function draw() {
 
 
 
-    // IF we're in IK, there are some options that must be drawn first because they're underneath
-    // Donut
-    if (!fk) {
-        reachableStatus = getIKReachable();
-        if (document.getElementById("showReachable").checked && reachableStatus !== "") {
-            c.beginPath();
-
-            c.arc(originX, originY, outerRadius * 100 * zoom, 0, Math.PI * 2, false);
-            c.moveTo(originX + innerRadius * 100 * zoom, originY); 
-            c.arc(originX, originY, innerRadius * 100 * zoom, 0, Math.PI * 2, true);
-            c.fillStyle = superTransparentJointColorsInOrder[reachableStatus];
-            c.fill();
-
-            c.lineWidth = 2;
-            c.strokeStyle = jointColorsInOrder[reachableStatus];
-            c.stroke();
-
-
-            // Draw target as a small red circle
-            c.beginPath();
-            c.arc(originX + document.getElementById("targetX").value * 100 * zoom, originY - document.getElementById("targetY").value * 100 * zoom, 6 * zoom, 0, Math.PI * 2);
-            c.fillStyle = jointColorsInOrder[0];
-            c.fill();
-            
-        }
-
-
+    // Some things have to be drawn first because they're underneath the robot (reachable ring, trail, ghosts)
+    if (fk) {
+        drawFKUnderlay();
+    } else {
+        drawIKUnderlay();
     }
-    
+
+
     // Draw joints and rotation points
     for (let i = 0; i < jointsNow; i++) {
         const lastAngle = angle;
@@ -410,12 +440,126 @@ function draw() {
         drawFrameAxes(analysisFrame.x, analysisFrame.y, analysisFrame.angle, `${analysisJoint + 1}`);
     }
 
+    // And some go on top (target, jacobian arrows, triangle)
+    if (fk) {
+        drawFKOverlay();
+    } else {
+        drawIKOverlay();
+    }
+
     // Every readout refreshes here, so sliders, toggles and joint types all keep them up to date
     updateEndEffectorReadout();
     updatePJPT();
     updateJointAnalysis();
     updateCanvasLabels(labelPoints, { x: progressiveX, y: progressiveY });
+
+    if (fk) {
+        updateFKPanels();
+    } else {
+        updateIKPanels();
+    }
 }
+
+
+
+
+// Where the base of the robot is on the canvas, in pixels
+function getCanvasOrigin() {
+    return {
+        x: canvas.clientWidth / 2 + panX,
+        y: canvas.clientHeight / 2 + canvas.clientHeight * 0.22 * zoom + panY
+    };
+}
+
+
+
+
+// World units to canvas pixels, 100px per unit and y flipped
+function worldToScreen(point) {
+    const origin = getCanvasOrigin();
+    return { x: origin.x + point.x * 100 * zoom, y: origin.y - point.y * 100 * zoom };
+}
+
+
+
+// Screen pixels to world units, the reverse of worldToScreen
+function screenToWorld(screenX, screenY) {
+    const rect = canvas.getBoundingClientRect();
+    const origin = getCanvasOrigin();
+
+    return {
+        x: (screenX - rect.left - origin.x) / 100 / zoom,
+        y: -(screenY - rect.top - origin.y) / 100 / zoom
+    };
+}
+
+// Distance in screen pixels between the pointer and a world point, so grab areas stay the same size at any zoom
+function getPointerDistance(screenX, screenY, point) {
+    const pointer = screenToWorld(screenX, screenY);
+    return Math.hypot(pointer.x - point.x, pointer.y - point.y) * 100 * zoom;
+}
+
+
+
+
+// Small drawing helpers for the overlays, all of them take world points
+function drawPath(points, color, width = 2, dash = []) {
+    c.beginPath();
+    points.forEach((point, i) => {
+        const { x, y } = worldToScreen(point);
+        if (i == 0) {
+            c.moveTo(x, y);
+        } else {
+            c.lineTo(x, y);
+        }
+    });
+
+    c.setLineDash(dash);
+    c.lineWidth = width;
+    c.strokeStyle = color;
+    c.stroke();
+    c.setLineDash([]);
+}
+
+function drawDot(point, radius, color) {
+    const { x, y } = worldToScreen(point);
+    c.beginPath();
+    c.arc(x, y, radius, 0, Math.PI * 2);
+    c.fillStyle = color;
+    c.fill();
+}
+
+function drawArrow(from, to, color) {
+    drawPath([from, to], color, 3);
+
+    const start = worldToScreen(from), end = worldToScreen(to);
+    const angle = Math.atan2(end.y - start.y, end.x - start.x);
+    if (Math.hypot(end.x - start.x, end.y - start.y) < 4) {
+        return
+    }
+
+    c.beginPath();
+    c.moveTo(end.x + Math.cos(angle) * 6, end.y + Math.sin(angle) * 6);
+    c.lineTo(end.x + Math.cos(angle + 2.5) * 9, end.y + Math.sin(angle + 2.5) * 9);
+    c.lineTo(end.x + Math.cos(angle - 2.5) * 9, end.y + Math.sin(angle - 2.5) * 9);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+}
+
+// White outline so it's readable on top of the robot
+function drawCanvasText(text, point, offsetX = 0, offsetY = 0) {
+    const { x, y } = worldToScreen(point);
+    c.font = "13px 'Source Code Pro', monospace";
+    c.textAlign = "center";
+    c.lineWidth = 4;
+    c.strokeStyle = "white";
+    c.strokeText(text, x + offsetX, y + offsetY);
+    c.fillStyle = "rgb(17, 17, 17)";
+    c.fillText(text, x + offsetX, y + offsetY);
+    c.textAlign = "start";
+}
+
 
 
 
@@ -425,8 +569,8 @@ function updateEndEffectorReadout() {
 
     document.getElementById("endEffectorX").textContent = formatNumber(last.x);
     document.getElementById("endEffectorY").textContent = formatNumber(last.y);
-    document.getElementById("endEffectorTheta").textContent = last.theta.toFixed(1) + "°";
-    document.getElementById("endEffectorPhi").textContent = last.phi.toFixed(1) + "°";
+    document.getElementById("endEffectorTheta").textContent = formatAngle(last.theta);
+    document.getElementById("endEffectorPhi").textContent = formatAngle(last.phi);
 }
 
 
@@ -507,8 +651,8 @@ function updatePJPT() {
             } else {
                 rowCells.type.push("R")
             }
-            rowCells.relativeAngle.push(relativeAngle.toFixed(0) + "°")
-            rowCells.absoluteAngle.push(absoluteAngle.toFixed(0) + "°")
+            rowCells.relativeAngle.push(formatAngle(relativeAngle, 0))
+            rowCells.absoluteAngle.push(formatAngle(absoluteAngle, 0))
         
             rowCells.length.push(length.toFixed(1))
             rowCells.position.push(`${x.toFixed(2)}, ${y.toFixed(2)}`)
@@ -574,11 +718,46 @@ function formatNumber(n) {
 }
 
 
-// 3x3 matrix as a grid with brackets formatting process for numbers and stringsf
+// Every angle on the page goes through here (takes degrees), so the degrees / radians toggle works everywhere
+function formatAngle(degrees, decimals = 1) {
+    if (useRadians) {
+        return formatNumber(toRadians(degrees)) + " rad"
+    }
+
+    const rounded = Math.abs(degrees) < 0.5 * 10 ** -decimals ? 0 : degrees; // no -0.0
+    return rounded.toFixed(decimals) + "°"
+}
+
+
+// Matrix as a grid with brackets formatting process for numbers and strings, any amount of rows and columns
 function matrixHTML(rows) {
     const cells = rows.flat().map(v => `<span>${typeof v == "number" ? formatNumber(v) : v}</span>`);
-    return `<div class="analysisMatrix">${cells.join("")}</div>`
+    return `
+        <div class="analysisMatrixRow">
+            <div class="analysisMatrix" style="grid-template-columns: repeat(${rows[0].length}, auto);">${cells.join("")}</div>
+            <button class="copyLatexButton" data-latex="${matrixToLatex(rows)}" title="Copy this matrix as LaTeX">LaTeX</button>
+        </div>
+    `
 
+}
+
+
+// Same matrix but as LaTeX for the copy button. The symbolic ones have html and unicode in them, so swap those out
+function matrixToLatex(rows) {
+    const toLatex = value => {
+        if (typeof value == "number") {
+            return formatNumber(value)
+        }
+        return value
+            .replace(/<sub>(.*?)<\/sub>/g, "_{$1}")
+            .replace(/−/g, "-")
+            .replace(/cos /g, "\\cos ")
+            .replace(/sin /g, "\\sin ")
+            .replace(/θ/g, "\\theta")
+    };
+
+    const lines = rows.map(row => row.map(toLatex).join(" & "));
+    return `\\begin{bmatrix} ${lines.join(" \\\\ ")} \\end{bmatrix}`
 }
 
 
@@ -593,6 +772,12 @@ function updateJointAnalysis() {
 
     const type = document.getElementById("analysisTypeSelect").value;
     const frames = getJointFrames();
+
+    // The IK only ones (triangle, jacobian, solver step) are in ikviews2d.js
+    if (!fk && isIKAnalysis(type)) {
+        output.innerHTML = getIKAnalysisHTML(type);
+        return
+    }
     
     const i = Math.min(parseInt(document.getElementById("jointAnalysisSelect").value), frames.length - 1);
     
@@ -612,7 +797,7 @@ function updateJointAnalysis() {
         html = `
             <p class="smallLabel">T<sub>0</sub><sup>${n}</sup>: base frame → end of joint ${n}</p>
             ${matrixHTML([[cosPhi, -sinPhi, frame.x], [sinPhi, cosPhi, frame.y], [0, 0, 1]])}
-            <p class="smallLabel">Rotation φ<sub>${n}</sub> = ${frame.phi.toFixed(1)}°, translation (${formatNumber(frame.x)}, ${formatNumber(frame.y)})</p>
+            <p class="smallLabel">Rotation φ<sub>${n}</sub> = ${formatAngle(frame.phi)}, translation (${formatNumber(frame.x)}, ${formatNumber(frame.y)})</p>
         `;
     }
 
@@ -630,7 +815,7 @@ function updateJointAnalysis() {
         html = `
             <p class="smallLabel">T<sub>${n - 1}</sub><sup>${n}</sup> = ${frame.prismatic ? `Trans(d<sub>${n}</sub>, 0), prismatic` : `Rot(θ<sub>${n}</sub>) · Trans(L<sub>${n}</sub>, 0)`}</p>
             ${matrixHTML(symbolic)}
-            <p class="smallLabel">With θ<sub>${n}</sub> = ${frame.theta.toFixed(1)}°, ${frame.prismatic ? "d" : "L"}<sub>${n}</sub> = ${frame.length.toFixed(2)}</p>
+            <p class="smallLabel">With θ<sub>${n}</sub> = ${formatAngle(frame.theta)}, ${frame.prismatic ? "d" : "L"}<sub>${n}</sub> = ${frame.length.toFixed(2)}</p>
             ${matrixHTML([[cosTheta, -sinTheta, frame.length * cosTheta], [sinTheta, cosTheta, frame.length * sinTheta], [0, 0, 1]])}
         `;
     }
@@ -649,7 +834,7 @@ function updateJointAnalysis() {
                 origin = (${formatNumber(frame.x)}, ${formatNumber(frame.y)})<br>
                 x̂<sub>${n}</sub> = (cos φ, sin φ) = (${formatNumber(cosPhi)}, ${formatNumber(sinPhi)})<br>
                 ŷ<sub>${n}</sub> = (−sin φ, cos φ) = (${formatNumber(-sinPhi)}, ${formatNumber(cosPhi)})<br>
-                φ<sub>${n}</sub> = ${frame.phi.toFixed(1)}°
+                φ<sub>${n}</sub> = ${formatAngle(frame.phi)}
             </div>
         `;
     }
@@ -670,11 +855,12 @@ function updateJointAnalysis() {
             } else {
                 rule = `θ<sub>${k + 1}</sub>`;
             }
-            return `φ<sub>${k + 1}</sub> = ${rule} = ${f.phi.toFixed(1)}°`;
+            return `φ<sub>${k + 1}</sub> = ${rule} = ${formatAngle(f.phi)}`;
         });
 
-        const symbolicSum = trig => used.map((f, k) => `L<sub>${k + 1}</sub> ${trig} φ<sub>${k + 1}</sub>`).join(" + ");
-        const numericSum = trig => used.map(f => `${f.length.toFixed(2)}·${trig}(${f.phi.toFixed(1)}°)`).join(" + ");
+        // prismatic links slide, so their length is the variable d instead of a fixed L
+        const symbolicSum = trig => used.map((f, k) => `${f.prismatic ? "d" : "L"}<sub>${k + 1}</sub> ${trig} φ<sub>${k + 1}</sub>`).join(" + ");
+        const numericSum = trig => used.map(f => `${f.length.toFixed(2)}·${trig}(${formatAngle(f.phi)})`).join(" + ");
 
         html = `
             <div class="analysisEquation">${angleLines.join("<br>")}</div>
@@ -794,13 +980,13 @@ function updateCanvasLabels(points, end) {
     const labels = frames.map((frame, i) => `
         <div class="canvasLabel" style="${labelPosition(path, i)}">
             <div class="canvasLabelTitle"><span class="dot" style="background-color: ${jointColorsInOrder[i]};"></span>Joint ${i + 1}</div>
-            θ ${frame.theta.toFixed(0)}° · L ${frame.length.toFixed(1)}
+            θ ${formatAngle(frame.theta, 0)} · ${frame.prismatic ? "d" : "L"} ${frame.length.toFixed(1)}
 
             <div class="canvasLabelDetails">
                 Type: ${frame.prismatic ? "Prismatic" : "Rotational"}<br>
-                θ<sub>${i + 1}</sub> (rel): ${frame.theta.toFixed(0)}°<br>
-                θ<sub>${i + 1}</sub> (abs): ${frame.phi.toFixed(0)}°<br>
-                L<sub>${i + 1}</sub>: ${frame.length.toFixed(2)}<br>
+                θ<sub>${i + 1}</sub> (rel): ${formatAngle(frame.theta, 0)}<br>
+                θ<sub>${i + 1}</sub> (abs): ${formatAngle(frame.phi, 0)}<br>
+                ${frame.prismatic ? "d" : "L"}<sub>${i + 1}</sub>: ${frame.length.toFixed(2)}<br>
                 End: (${formatNumber(frame.x)}, ${formatNumber(frame.y)})
                 <button onclick="openJointAnalysis(${i})">In-depth analysis</button>
             </div>
@@ -813,7 +999,7 @@ function updateCanvasLabels(points, end) {
         <div class="canvasLabel" style="${labelPosition(path, path.length - 1)}">
             <div class="canvasLabelTitle">End effector</div>
             x ${formatNumber(last.x)} · y ${formatNumber(last.y)}<br>
-            φ ${last.phi.toFixed(1)}°
+            φ ${formatAngle(last.phi)}
         </div>
     `);
 
@@ -839,8 +1025,24 @@ function openJointAnalysis(jointIndex) {
 
 
 
+// How far to move the camera so the base sits in the middle of the space the sidebars leave open
+function getCenteredPanX() {
+    const rightSidebar = document.getElementById("rightSidebar");
+    const rightWidth = rightSidebar.classList.contains("closed") ? 0 : rightSidebar.offsetWidth;
+
+    return (document.querySelector(".sidebar").offsetWidth - rightWidth) / 2;
+}
+
+
+
+
 function setRightSidebarOpen(open) {
+    const centeredBefore = getCenteredPanX();
     document.getElementById("rightSidebar").classList.toggle("closed", !open);
+
+    // Move the robot along, otherwise the panel covers the exact thing it's explaining
+    panX += getCenteredPanX() - centeredBefore;
+    window.dispatchEvent(new Event("resize")); // redraws the canvas and the grid
 
     const toggle = document.getElementById("rightSidebarToggle");
     toggle.setAttribute("aria-expanded", open);
@@ -857,22 +1059,94 @@ function toggleRightSidebar() {
 
 
 
+// Carrying the arm between FK and IK (and through a refresh)
+// saved when leaving the page, loaded again once the other page is ready
+const SAVED_ARM_KEY = "yefoiKinematicsArm";
+
+function saveArm() {
+    const arm = getJointFrames().map((frame, i) => ({
+        type: jointTypes[i],
+        theta: toDegrees(wrapAngle(toRadians(frame.theta))), // always relative, FK could be showing absolute angles
+        length: frame.length,
+        limit: parseFloat(document.getElementById(`numberInputJointLimit${i}`).value),
+
+        // FK has no angle limits, so pass on whatever IK had before
+        min: parseFloat(document.getElementById(`numberInputJointMinAngle${i}`)?.value ?? savedAngleLimits[i]?.min ?? -180),
+        max: parseFloat(document.getElementById(`numberInputJointMaxAngle${i}`)?.value ?? savedAngleLimits[i]?.max ?? 180)
+    }));
+
+    try {
+        localStorage.setItem(SAVED_ARM_KEY, JSON.stringify(arm));
+    } catch {
+        // storage can be turned off in the browser, then the arm just doesn't carry over
+    }
+}
 
 
 
 
+let savedAngleLimits = [];
+
+function loadSavedArm() {
+    let arm = [];
+    try {
+        arm = JSON.parse(localStorage.getItem(SAVED_ARM_KEY)) ?? [];
+    } catch {
+        arm = [];
+    }
+
+    savedAngleLimits = arm;
+    if (arm.length > 0) {
+        buildArm(arm);
+    }
+}
+
+window.addEventListener("pagehide", saveArm);
+
+// The back button can bring a page back exactly how it was left, so load the arm again there too
+window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+        restoreArm();
+    }
+});
 
 
 
 
+// Replaces every joint with the ones in the list, used by the saved arm, presets and challenges
+// Data format: [{ length, theta, type, min, max, limit } ... ], only length is needed
+let buildingArm = false; // IK shouldn't solve for a half built arm
 
+function buildArm(arm) {
+    buildingArm = true;
 
+    while (jointsNow > 0) {
+        removeLastJoint();
+    }
 
+    arm.forEach((joint, i) => {
+        addNextJoint();
 
+        setJointInput(`JointLimit${i}`, joint.limit ?? 5);
+        setJointInput(`JointLength${i}`, joint.length);
+        setJointTheta(i, joint.theta ?? 0);
+        setJointInput(`JointMinAngle${i}`, joint.min ?? -180);
+        setJointInput(`JointMaxAngle${i}`, joint.max ?? 180);
 
+        if (joint.type == "prismatic") {
+            setJointType(i, "prismatic");
+        }
+    });
 
+    buildingArm = false;
+}
 
-
-
-
-// Managing simulation objects goes here, although that might require a whole new physics engine so MAYBE we'll skip that if it gets too hard...
+// Writes one value into its number box and slider, whichever of them exist on this page
+function setJointInput(name, value) {
+    ["numberInput", "sliderInput"].forEach(kind => {
+        const input = document.getElementById(kind + name);
+        if (input) {
+            input.value = value;
+        }
+    });
+}
